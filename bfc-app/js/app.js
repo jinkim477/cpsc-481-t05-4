@@ -51,8 +51,31 @@
   const db = BFC.db;
   if (!db.get('bfc.firstVisit')) db.set('bfc.firstVisit', Date.now());
 
-  BFC.member = () => db.get('bfc.member', null);
+  /* ==== Who is using the app ================================================================
+     Guest (default), club member (joined on this device) or club executive (signed in with the
+     executive account). The executive counts as a member everywhere and can also create posts and
+     delete any content. Prototype only: the one executive account is checked on this device. */
+  const EXEC = { email: 'clubexec@ucalgary.ca', password: 'BfC123', name: 'BfC Executive' };
+  BFC.isExec = () => { const s = db.get('bfc.session', null); return !!(s && s.role === 'exec'); };
+  BFC.member = () => (BFC.isExec() ? { name: EXEC.name, email: EXEC.email, exec: true } : db.get('bfc.member', null));
   BFC.isGuest = () => !BFC.member();
+  /* true when the email and password match the club executive account (email is not case-sensitive). */
+  BFC.signIn = (email, password) => {
+    if (String(email || '').trim().toLowerCase() !== EXEC.email || String(password || '') !== EXEC.password) return false;
+    db.set('bfc.session', { role: 'exec', email: EXEC.email, at: Date.now() });
+    return true;
+  };
+  BFC.signOut = () => db.remove('bfc.session');
+  /* A message to show as a toast on the next page that loads. */
+  BFC.flash = (message) => db.set('bfc.flash', message);
+
+  /* Built-in content an executive has deleted ("recipe:<id>", "thread:<id>", "answer:<id>",
+     "post:<id>", "event:<id>"). Content people create on this device is removed from its own store. */
+  BFC.removed = {
+    all() { const o = db.get('bfc.removed', {}); return o && typeof o === 'object' ? o : {}; },
+    has(key) { return !!this.all()[key]; },
+    set(key, on) { const o = this.all(); if (on) o[key] = Date.now(); else delete o[key]; db.set('bfc.removed', o); },
+  };
   const here = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '');
   BFC.here = here;
 
@@ -99,6 +122,8 @@
     if (BFC.isGuest()) BFC.toast(message + ' It’s stored on this device only — sign up or log in to keep it.', { action: { label: 'Sign up', href: joinHref() }, duration: 6000 });
     else BFC.toast(message);
   };
+  const flashed = db.get('bfc.flash', null);
+  if (flashed) { db.remove('bfc.flash'); setTimeout(() => BFC.toast(flashed), 350); }
   /* If the browser blocks storage entirely, say so once per tab instead of silently losing data. */
   if (db.kind === 'tab' && !tabStore.__warned) {
     tabStore.__warned = '1'; writeTab();
@@ -109,7 +134,13 @@
   const shorten = (s, n) => ((s || '').length > n ? s.slice(0, n - 3).trimEnd() + '…' : s || '');
   /* Full recipe (same shape as a recipe the visitor shares) for a built-in recipe. */
   BFC.builtin = {};
+  const catalogAll = {};
   BFC.catalog = {};
+  /* BFC.catalog = built-in recipes that have not been deleted by an executive. */
+  BFC.syncCatalog = () => {
+    Object.keys(BFC.catalog).forEach((k) => { delete BFC.catalog[k]; });
+    Object.keys(catalogAll).forEach((id) => { if (!BFC.removed.has('recipe:' + id)) BFC.catalog[id] = catalogAll[id]; });
+  };
   (window.BFC_RECIPES || []).forEach((r) => {
     const photos = r.photos || ['assets/photos/recipes/' + r.id + '.svg', 'assets/photos/recipes/' + r.id + '-2.svg'];
     const full = Object.assign({}, r, {
@@ -118,7 +149,7 @@
       steps: (r.steps || []).map(([title, text]) => ({ title, text })),
     });
     BFC.builtin[r.id] = full;
-    BFC.catalog[r.id] = {
+    catalogAll[r.id] = {
       id: r.id, title: r.title, author: r.author,
       tags: Array.from(new Set([r.difficulty, r.time].concat(r.dish || [], r.diet || []))),
       text: r.text || shorten(r.desc, 140), likes: r.likes || 0,
@@ -126,9 +157,101 @@
       difficulty: (r.difficulty || '').toLowerCase(), minutes: 0, dish: r.course || '', diet: '',
     };
   });
-  BFC.events = {
-    'cinnamon-social': { title: 'Cinnamon Roll Social', when: 'Thu Dec. 3, 6–8 pm', where: 'Maple Hall Kitchen', kind: 'event' },
-    'holiday-hiring': { title: 'Student baker, holiday market', when: 'Mon Nov. 30 to Fri Dec. 18', where: '2–4 hours/week', kind: 'application' },
+  /* Club events come from event posts on Announcements (added below). `registered` = sign-ups from
+     other people (the prototype has no server, so this device's own sign-up is added on top). */
+  BFC.events = {};
+
+  /* ==== Posts created by the club executive (Announcements; events also list under Registration) ==== */
+  const MONTHS = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  /* "2026-11-05" → local Date (no time-zone shift) */
+  BFC.parseDay = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  BFC.todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  /* Date → "Thu Nov. 5" */
+  BFC.fmtDay = (d) => (d ? `${DAYS[d.getDay()]} ${MONTHS[d.getMonth()]} ${d.getDate()}` : '');
+  /* "18:30" → { h: '6:30', ap: 'pm' } */
+  const clock = (t) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(t || '');
+    if (!m) return null;
+    const h = +m[1];
+    return { h: `${h % 12 || 12}${m[2] === '00' ? '' : ':' + m[2]}`, ap: h < 12 ? 'am' : 'pm' };
+  };
+  /* "18:00", "20:00" → "6–8 pm";  "11:00", "13:00" → "11 am–1 pm" */
+  BFC.fmtTimes = (start, end) => {
+    const a = clock(start), b = clock(end);
+    if (!a) return '';
+    if (!b) return `${a.h} ${a.ap}`;
+    return a.ap === b.ap ? `${a.h}–${b.h} ${b.ap}` : `${a.h} ${a.ap}–${b.h} ${b.ap}`;
+  };
+  /* "Thu Nov. 5, 6–8 pm" */
+  BFC.eventWhen = (p) => [BFC.fmtDay(BFC.parseDay(p.date)), BFC.fmtTimes(p.start, p.end)].filter(Boolean).join(', ');
+  BFC.money = (n) => 'CA$' + (Number(n) || 0).toFixed(2);
+  BFC.posts = {
+    all() { const a = db.get('bfc.posts', []); return Array.isArray(a) ? a : []; },
+    get(id) { return this.all().find((p) => p.id === id) || null; },
+    /* Returns { ok, droppedPhotos } like BFC.recipes.save. */
+    save(post) {
+      const list = this.all().filter((p) => p.id !== post.id);
+      list.unshift(post);
+      if (db.set('bfc.posts', list)) return { ok: true, droppedPhotos: false };
+      list[0] = Object.assign({}, post, { photos: [] });
+      return { ok: db.set('bfc.posts', list), droppedPhotos: true };
+    },
+    remove(id) {
+      const list = this.all();
+      const index = list.findIndex((p) => p.id === id);
+      if (index < 0) return null;
+      const [post] = list.splice(index, 1);
+      db.set('bfc.posts', list);
+      return { post, index };
+    },
+    restore({ post, index }) {
+      const list = this.all().filter((p) => p.id !== post.id);
+      list.splice(Math.min(index, list.length), 0, post);
+      db.set('bfc.posts', list);
+    },
+  };
+  /* The club's existing announcements, stored exactly like posts made with Create Post
+     (type, title, tags, photos, caption, and date / times / location / prices for events). */
+  const at = (iso) => new Date(iso).getTime();
+  BFC.seedPosts = [
+    { id: 'post-hiring', seed: true, pinned: true, type: 'update', at: at('2026-11-16T09:00:00'), likes: 24,
+      title: 'Hiring student bakers for the holiday market', tags: ['Social', 'Fundraiser', 'Club Life'],
+      photos: ['assets/photos/announcement-holiday-market.png'],
+      caption: 'Help us prep seasonal treats, manage sales, and keep the club booth running smoothly from Mon Nov. 30 to Fri Dec. 18 (2–4 hours a week). No experience needed—training is included.\nTo apply, email clubexec@ucalgary.ca with your name, your availability and any baking experience. We reply to every application within two days.' },
+    { id: 'post-cinnamon', eventId: 'cinnamon-social', seed: true, type: 'event', at: at('2026-11-27T10:00:00'), likes: 41, registered: 18,
+      title: 'Cinnamon Roll Social', tags: ['Social', 'Fundraiser'], photos: ['assets/photos/announcement-cinnamon-roll.png'],
+      date: '2026-12-03', start: '18:00', end: '20:00', location: 'Maple Hall Kitchen', priceMember: 0, priceGuest: 5,
+      caption: 'Relax and learn how to bake delicious cinnamon rolls with your friends! No experience needed—training is included.' },
+    { id: 'update-allergens', seed: true, type: 'update', at: at('2026-11-26T09:00:00'), likes: 11,
+      title: 'Allergen labels now required at bake sales', tags: ['Club Life', 'Recipes'], photos: [],
+      caption: 'Starting with the holiday market, every item we sell needs a label listing the top allergens. Use the “Dietary & Allergens” section of any club recipe, and grab printed labels from the kitchen drawer.' },
+    { id: 'update-bake-sale', seed: true, type: 'update', at: at('2026-11-24T09:00:00'), likes: 37,
+      title: 'Our fall bake sale raised $1,240!', tags: ['Fundraiser', 'Club Life'], photos: [],
+      caption: 'Thank you to the 38 members and guests who baked, sold and bought. Every dollar goes to the Campus Food Bank to help stock their shelves for the winter term.' },
+    { id: 'update-kitchen', seed: true, type: 'update', at: at('2026-11-23T09:00:00'), likes: 6,
+      title: 'Maple Hall Kitchen closed over winter break', tags: ['Schedule'], photos: [],
+      caption: 'The kitchen is closed Sat Dec. 19 to Mon Jan. 4. Please finish club bakes and clean out the shared fridge by Fri Dec. 18. Socials start again the week of Jan. 11.' },
+    { id: 'update-recipes', seed: true, type: 'update', at: at('2026-11-20T09:00:00'), likes: 19,
+      title: '24 new recipes in the club collection', tags: ['Recipes', 'Club Life'], photos: [],
+      caption: 'From no-knead bread to French macarons, members added two dozen tested recipes, with vegan, gluten-free and dairy-free options. Save your favourites to bake later.' },
+  ];
+  /* Every post that is still up: created ones (newest first), then the club's existing ones. */
+  BFC.livePosts = () => BFC.posts.all().concat(BFC.seedPosts.filter((p) => !BFC.removed.has('post:' + p.id)));
+  BFC.eventIdOf = (p) => p.eventId || p.id;
+  BFC.seedPosts.concat(BFC.posts.all()).filter((p) => p.type === 'event').forEach((p) => {
+    BFC.events[BFC.eventIdOf(p)] = {
+      title: p.title, when: BFC.eventWhen(p), where: p.location, kind: 'event', date: p.date,
+      fee: Number(p.priceGuest) || 0, memberFee: Number(p.priceMember) || 0, registered: p.registered || 0,
+      postId: p.id, seed: !!p.seed, created: true,
+    };
+  });
+  /* Is this event still listed? (Deleting an event's post removes the event too.) */
+  BFC.eventLive = (id) => {
+    const e = BFC.events[id];
+    if (!e) return false;
+    if (e.postId) return e.seed ? !BFC.removed.has('post:' + e.postId) : !!BFC.posts.get(e.postId);
+    return !BFC.removed.has('event:' + id);
   };
 
   /* ==== Recipes the visitor has shared ===================================================== */
@@ -191,11 +314,12 @@
     return d.length ? 'dessert' : '';
   };
   /* Minutes and diet keys for built-in recipes (helpers above are now defined). */
-  Object.keys(BFC.catalog).forEach((id) => {
+  Object.keys(catalogAll).forEach((id) => {
     const r = BFC.builtin[id];
-    BFC.catalog[id].minutes = BFC.recipeMinutes(r.time);
-    BFC.catalog[id].diet = BFC.dietKeys(r.diet);
+    catalogAll[id].minutes = BFC.recipeMinutes(r.time);
+    catalogAll[id].diet = BFC.dietKeys(r.diet);
   });
+  BFC.syncCatalog();
   /* Card data for one of the visitor's recipes. */
   BFC.userRecipeData = (r) => ({
     id: r.id,
@@ -316,6 +440,25 @@
     }
   });
 
+  /* Read an image file, scaled down to at most 1000px, as a JPEG data URL (kept small for storage). */
+  BFC.readPhoto = (file) => new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = rej;
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = rej;
+      img.onload = () => {
+        const sc = Math.min(1, 1000 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+
   /* Remove an element with a short collapse animation. */
   BFC.removeAnimated = (el, done) => {
     if (reducedMotion()) { el.remove(); if (done) done(); return; }
@@ -429,6 +572,55 @@
     $('[data-modal="cancel"]', card).focus();
   };
 
+  /* ---- Simple question dialog: opts { title, text, icon, confirmLabel, cancelLabel, danger, onConfirm } */
+  BFC.confirm = (opts) => {
+    const opener = document.activeElement;
+    const el = overlay('modal', opts.title);
+    el.innerHTML = `<div class="modal__card">
+        <span class="modal__emblem${opts.danger ? ' modal__emblem--danger' : ''}">${ICON(opts.icon || 'circle-alert')}</span>
+        <h2 class="modal__title">${esc(opts.title)}</h2>
+        ${opts.text ? `<p class="modal__text">${esc(opts.text)}</p>` : ''}
+        <div class="modal__actions">
+          <button type="button" class="btn btn--lg btn--secondary" data-modal="cancel">${esc(opts.cancelLabel || 'Cancel')}</button>
+          <button type="button" class="btn btn--lg${opts.danger ? ' btn--danger' : ''}" data-modal="ok">${esc(opts.confirmLabel || 'OK')}</button>
+        </div>
+      </div>`;
+    let done = false;
+    const close = (ok) => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      closeOverlay(el, () => {
+        if (ok && opts.onConfirm) opts.onConfirm();
+        else if (opener && opener.isConnected && opener.focus) opener.focus();
+      });
+    };
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-modal]');
+      if (b) close(b.dataset.modal === 'ok');
+      else if (e.target === el) close(false);
+    });
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); close(false); return; }
+      trapFocus(el, e);
+    }
+    document.addEventListener('keydown', onKey, true);
+    $('[data-modal="cancel"]', el).focus();
+  };
+
+  /* ---- Executive: delete built-in content (same confirm + Undo countdown) ----------------------
+     opts: { key ('recipe:focaccia'), noun, name, text, onDeleted(), onRestored(), onClose(undone) } */
+  BFC.deleteBuiltin = (opts) => BFC.confirmDelete({
+    noun: opts.noun, name: opts.name, text: opts.text,
+    onDelete: () => { BFC.removed.set(opts.key, true); if (opts.onDeleted) opts.onDeleted(); return opts.key; },
+    onUndo: () => {
+      BFC.removed.set(opts.key, false);
+      if (opts.onRestored) opts.onRestored();
+      BFC.toast(opts.noun.charAt(0).toUpperCase() + opts.noun.slice(1) + ' restored.');
+    },
+    onClose: opts.onClose,
+  });
+
   /* ---- Full-screen photo viewer: swipe, drag or use the arrows / arrow keys ------------------- */
   BFC.lightbox = (photos, start = 0, title = 'Photo') => {
     if (!photos.length) return;
@@ -529,6 +721,8 @@
   BFC.signups = {
     all() { const o = db.get('bfc.signups', {}); return o && typeof o === 'object' ? o : {}; },
     has(id) { return !!this.all()[id]; },
+    /* How many people have registered (shown to club executives). */
+    count(id) { const e = BFC.events[id]; return ((e && e.registered) || 0) + (this.has(id) ? 1 : 0); },
     add(id) {
       const o = this.all();
       if (o[id]) return;
@@ -541,7 +735,7 @@
     },
   };
   /* Register / Apply buttons for something already submitted turn gray and read "Registered" / "Applied". */
-  $$('a[data-signup]').forEach((a) => {
+  BFC.markSignups = (root = document) => $$('a[data-signup]', root).forEach((a) => {
     if (!BFC.signups.has(a.dataset.signup)) return;
     a.textContent = a.dataset.doneLabel || 'Registered';
     a.removeAttribute('href');
@@ -549,6 +743,7 @@
     a.setAttribute('role', 'link');
     a.classList.add('is-done');
   });
+  BFC.markSignups();
 
   /* ==== Notifications ======================================================================= */
   const SEED = [

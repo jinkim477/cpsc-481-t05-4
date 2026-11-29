@@ -1,6 +1,6 @@
 # Baking for a Cause – HTML/CSS prototype
 
-Plain HTML, CSS and a little JavaScript for the **Guest User Screens** of the BfC Figma file. No build step, no dependencies: open `index.html` (screen list) or `login.html` (the real first screen) in a browser, or serve the folder with any static server.
+Plain HTML, CSS and a little JavaScript for the **Guest User** and **Club Executive** screens of the BfC Figma file. No build step, no dependencies: open `index.html` (screen list) or `login.html` (the real first screen) in a browser, or serve the folder with any static server.
 
 ```
 index.html            list of every screen
@@ -14,7 +14,9 @@ js/app.js             app core: storage, recipe/save/like/sign-up stores, toasts
 js/forms.js           Share / Edit Recipe flow, recipe pages (recipe.html?id=…), your recipes on Recipes
 js/forums.js          threads, discussions (answers, replies, votes, answered), Ask / Edit / Delete a question
 js/saved.js           Saved Recipes page
-js/membership.js      login message, registration status, membership, event + job-application flows
+js/membership.js      sign-in form, profile + registration status, membership, event + job-application flows
+js/posts.js           club executive: ADMIN badge, Executive menu, Create Post flow, posts on Announcements
+                      (pin / unpin / delete) and Club Events on Registration
 assets/fonts          Lora and Inter, self-hosted (no network needed)
 assets/photos         photos exported from Figma; assets/photos/recipes/ holds illustrated recipe photos
 ```
@@ -24,6 +26,7 @@ assets/photos         photos exported from Figma; assets/photos/recipes/ holds i
 - Figma's clicked, filled, error and success states are live behaviour, not separate pages: validation notes, the difficulty dropdown, chip selection, add/remove/drag-to-reorder ingredients and steps, photo upload, payment method selection, likes and saves, filters, and so on.
 - Deleting anything you posted (recipe, question, answer, reply) asks first. After you confirm, the dialog stays open with an 8-second countdown: Undo restores it, Done closes the dialog straight away.
 - Tap any recipe photo to view it full screen; swipe, drag or use the arrows (or arrow keys) to move between photos.
+- **Club executive:** on the login screen choose “Sign in” and use `clubexec@ucalgary.ca` / `BfC123` (any other email or password shows “Incorrect login”). Executives get an ADMIN badge, an Executive Menu with “Create post” (Event or Update: basics, event details, photos, caption & Instagram, preview, published), Pin/Unpin and Delete on every announcement, and Delete on every recipe, forum discussion, answer, reply and club event. Deletes use the same confirm + Undo countdown as everywhere else. Sign out from the profile. This is a prototype: the account is checked in the browser, and “Post to Instagram” is simulated.
 - Guests can do everything a real user can: share, edit and delete recipes; save and like recipes and posts; ask, edit and delete questions; answer, reply and vote in discussions; register for events and apply for jobs. All of it persists and shows up across pages, in the notifications panel and on the profile ("Your activity").
 - Guest data is stored on this device only (`localStorage`; if the browser blocks that, `sessionStorage`, then the tab itself). Guests are told so when they save a recipe or complete a registration/application, with a link to sign up. Nothing is sent anywhere. Card details are checked in the page and only the last four digits are kept for the confirmation screen.
 - Pages fade in, lists rise in, menus and popups grow from their buttons, toasts slide up, and buttons respond to presses. Everything respects the system "reduce motion" setting.

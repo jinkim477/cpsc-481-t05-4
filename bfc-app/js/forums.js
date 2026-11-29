@@ -79,6 +79,15 @@
     return mine.length + ids.reduce((n, id) => n + replies.of(id).length, 0);
   };
 
+  /* Built-in answers an executive has not deleted, and the comment total that goes with them. */
+  const liveAnswers = (t) => (t.answers || []).filter((a) => !BFC.removed.has('answer:' + a.id));
+  const commentTotal = (id, t) => Math.max(0, (t.comments || 0) - ((t.answers || []).length - liveAnswers(t).length)) + myActivity(id, liveAnswers(t));
+  const exec = BFC.isExec();
+  /* Executive: delete a built-in discussion for everyone. */
+  const deleteThread = (id, opts) => BFC.deleteBuiltin(Object.assign({
+    key: 'thread:' + id, noun: 'discussion', name: THREADS[id].title, text: 'and its answers will be removed from the Forums.',
+  }, opts));
+
   /* ---- Delete a question (confirm, then a countdown with Undo) ---------------------------------- */
   const deleteQuestion = (q, { onDeleted, onRestored, onClose } = {}) => BFC.confirmDelete({
     noun: 'question', name: q.title, text: 'and its answers will be removed from the Forums.',
@@ -95,7 +104,18 @@
       const t = THREADS[a.dataset.threadId];
       const c = $('[data-comment-count]', a);
       if (!t) return;
-      const n = t.comments + myActivity(a.dataset.threadId, t.answers);
+      if (BFC.removed.has('thread:' + a.dataset.threadId)) { a.remove(); return; }
+      if (exec) {
+        const row = document.createElement('div');
+        row.className = 'thread__actions admin-actions';
+        row.innerHTML = `<button class="btn-soft btn-soft--danger" type="button" data-admin-delete>${ICON('trash-2')}Delete</button>`;
+        a.appendChild(row);
+        $('[data-admin-delete]', row).addEventListener('click', () => deleteThread(a.dataset.threadId, {
+          onDeleted: () => BFC.removeAnimated(a, BFC.refilter),
+          onRestored: () => { threadsEl.insertBefore(a, $('[data-filter-empty]', threadsEl)); sortThreads(); BFC.refilter(); },
+        }));
+      }
+      const n = commentTotal(a.dataset.threadId, t);
       if (c) c.textContent = String(n);
       Object.assign(a.dataset, { at: String(Date.now() - t.ago * 60000), likes: String(t.likes), comments: String(n), answered: t.answered ? 'yes' : 'no' });
     });
@@ -155,7 +175,7 @@
     const userQ = qid ? questions.get(qid) : null;
     const thread = userQ
       ? { id: userQ.id, author: userQ.anonymous ? 'Anonymous' : userQ.name, anon: userQ.anonymous, time: BFC.timeAgo(userQ.at), title: userQ.title, body: userQ.details, answers: [], mine: true }
-      : THREADS[tid] ? Object.assign({ id: tid }, THREADS[tid]) : null;
+      : THREADS[tid] && !BFC.removed.has('thread:' + tid) ? Object.assign({ id: tid }, THREADS[tid]) : null;
     const gone = (title, text) => {
       disc.innerHTML = `<div class="empty-block"><h1 class="discussion__title">${esc(title)}</h1>
         <p class="lede">${esc(text)}</p>
@@ -175,7 +195,7 @@
       const stats = document.createElement('div');
       stats.className = 'thread__meta discussion__stats';
       stats.dataset.likeId = 'thread-' + thread.id;
-      const commentCount = (thread.comments || 0) + myActivity(thread.id, thread.answers);
+      const commentCount = commentTotal(thread.id, thread);
       stats.innerHTML = `<span>${ICON('message-circle')}<span data-d-comments>${commentCount}</span> comments</span><span>${ICON('heart')}<span data-like-count>${thread.likes || 0}</span> likes</span>`;
       $('#d-body').after(stats);
       BFC.syncReactions(stats);
@@ -188,7 +208,7 @@
       }
       head.dataset.likeId = 'thread-' + thread.id;
       BFC.syncReactions(head);
-      const refreshCount = () => { $('[data-d-comments]', stats).textContent = String((thread.comments || 0) + myActivity(thread.id, thread.answers)); };
+      const refreshCount = () => { $('[data-d-comments]', stats).textContent = String(commentTotal(thread.id, thread)); };
       disc.addEventListener('bfc:forum-change', refreshCount);
 
       /* Answered badge (built-in threads) or the owner's controls (your own question) */
@@ -203,7 +223,7 @@
               <button class="btn-soft${answered ? ' is-on' : ''}" type="button" data-answered aria-pressed="${answered}">${ICON(answered ? 'undo-2' : 'check-check')}${answered ? 'Mark as unanswered' : 'Mark as answered'}</button>
               <a class="btn-soft btn-soft--icon" href="ask-question.html?edit=${encodeURIComponent(q.id)}" aria-label="Edit question">${ICON('pencil')}</a>
               <button class="btn-soft btn-soft--danger btn-soft--icon" type="button" data-delete-question aria-label="Delete question">${ICON('trash-2')}</button>
-            </div>` : '');
+            </div>` : exec ? `<div class="thread__actions admin-actions"><button class="btn-soft btn-soft--danger" type="button" data-delete-thread>${ICON('trash-2')}Delete discussion</button></div>` : '');
       };
       drawOwner();
       owner.addEventListener('click', (e) => {
@@ -215,6 +235,11 @@
           drawOwner();
           BFC.toast(q.answered ? 'Marked as answered. It shows as “Answered” on the Forums page.' : 'Marked as unanswered.');
           const f = $('.answered-flag', owner); if (f) { f.classList.add('is-popping'); }
+        } else if (e.target.closest('[data-delete-thread]')) {
+          deleteThread(thread.id, {
+            onDeleted: () => gone('Discussion deleted', `“${thread.title}” was removed from the Forums.`),
+            onRestored: () => { disc.innerHTML = pageHtml; setup(); },
+          });
         } else if (e.target.closest('[data-delete-question]')) {
           const q = questions.get(thread.id);
           if (q) deleteQuestion(q, {
@@ -245,7 +270,7 @@
           <article class="answer${a.accepted ? ' answer--accepted' : ''}">
             <div class="thread__author"><span class="avatar${a.sage ? ' avatar--sage' : ''}">${esc(mine ? initials(a.author === 'You' ? 'Y' : a.author) : initials(a.author))}</span><span class="thread__name">${esc(a.author)}</span><span class="thread__time">· ${esc(mine ? BFC.timeAgo(a.at) : a.time)}</span>${a.accepted ? '<span class="thread__answered">ACCEPTED ANSWER</span>' : ''}</div>
             <p class="answer__text"${mine ? ' style="color:var(--color-ink)"' : ''}>${esc(a.text)}</p>
-            <div class="answer__reactions">${mine ? `<button class="answer__delete" type="button" data-delete-answer>${ICON('trash-2')}Delete</button>` : ''}${votesHtml(a, 'answer')}</div>
+            <div class="answer__reactions">${mine || exec ? `<button class="answer__delete" type="button" data-delete-answer>${ICON('trash-2')}Delete</button>` : ''}${votesHtml(a, 'answer')}</div>
           </article>
           <div class="replies">${replies.of(a.id).map(replyHtml).join('')}</div>
           <form class="compose reply-form" data-reply novalidate>
@@ -253,10 +278,10 @@
           </form>
         </div>`;
       };
-      const refreshEmpty = () => { noAnswers.hidden = answers.of(thread.id).length + thread.answers.length > 0; };
+      const refreshEmpty = () => { noAnswers.hidden = answers.of(thread.id).length + liveAnswers(thread).length > 0; };
       const render = () => {
         const mine = answers.of(thread.id);
-        list.innerHTML = mine.map((a) => answerHtml(a, true)).join('') + thread.answers.map((a) => answerHtml(a, false)).join('');
+        list.innerHTML = mine.map((a) => answerHtml(a, true)).join('') + liveAnswers(thread).map((a) => answerHtml(a, false)).join('');
         refreshEmpty();
       };
       render();
@@ -299,6 +324,15 @@
         if (delA) {
           const block = delA.closest('[data-answer-id]');
           const a = answers.of(thread.id).find((x) => x.id === block.dataset.answerId);
+          const club = !a && exec && thread.answers.find((x) => x.id === block.dataset.answerId);
+          if (club) {
+            BFC.deleteBuiltin({
+              key: 'answer:' + club.id, noun: 'answer', name: shortText(club.text), text: 'will be removed from this discussion, along with its replies.',
+              onDeleted: () => { BFC.removeAnimated(block, refreshEmpty); disc.dispatchEvent(new Event('bfc:forum-change')); },
+              onRestored: () => { render(); disc.dispatchEvent(new Event('bfc:forum-change')); },
+            });
+            return;
+          }
           if (!a) return;
           BFC.confirmDelete({
             noun: 'answer', name: shortText(a.text), text: 'will be removed from this discussion, along with its replies.',
