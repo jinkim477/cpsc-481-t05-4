@@ -11,9 +11,41 @@
   };
   const firstName = (n) => (n || '').trim().split(/\s+/)[0] || '';
 
-  /* ---- Login: only "Continue as guest" is available in this prototype ----------------------- */
-  const signIn = $('#sign-in');
-  if (signIn) signIn.addEventListener('click', () => { $('#login-msg').hidden = false; });
+  /* ---- Login: "Sign in" opens the email + password form (club executive account) ---------------- */
+  const loginForm = $('#login-form');
+  if (loginForm) {
+    const choice = $('#login-choice');
+    const email = $('#login-email'), pass = $('#login-password'), err = $('#login-error'), reveal = $('#login-reveal');
+    const page = $('.login');
+    const open = (on) => {
+      loginForm.hidden = !on; choice.hidden = on;
+      page.classList.toggle('is-signing-in', on);
+      if (on) email.focus(); else { err.hidden = true; $('#sign-in').focus(); }
+    };
+    $('#sign-in').addEventListener('click', () => open(true));
+    $('#login-back').addEventListener('click', () => open(false));
+    reveal.addEventListener('click', () => {
+      const show = pass.type === 'password';
+      pass.type = show ? 'text' : 'password';
+      reveal.setAttribute('aria-pressed', String(show));
+      reveal.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      reveal.innerHTML = BFC.icon(show ? 'eye-off' : 'eye');
+    });
+    loginForm.addEventListener('input', () => { err.hidden = true; $$('.is-invalid', loginForm).forEach((x) => x.classList.remove('is-invalid')); });
+    loginForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (BFC.signIn(email.value, pass.value)) {
+        BFC.notify({ icon: 'shield-check', title: 'Signed in as club executive', text: 'You can create posts from the + menu and delete any content in the app.', href: 'profile.html' });
+        BFC.flash('Signed in as club executive.');
+        location.href = 'announcements.html';
+        return;
+      }
+      /* Re-show the message (with its slide-in) on every failed attempt. */
+      err.hidden = true; void err.offsetWidth; err.hidden = false;
+      [email, pass].forEach((i) => i.closest('.input').classList.add('is-invalid'));
+      pass.select();
+    });
+  }
 
   /* ---- Registration page: show membership status once someone has joined ------------------- */
   const reg = $('#registration');
@@ -25,6 +57,10 @@
       reg.classList.add('is-member');
       $('#m-first').textContent = firstName(m.name);
       $('#m-email').textContent = m.email;
+      if (m.exec) {
+        $('.status-card__title', reg).textContent = 'Club executive';
+        $('.status-card__text', reg).textContent = 'You’re signed in with the club executive account. Create events from the + menu on Announcements; you can delete any event below.';
+      }
     }
   }
 
@@ -41,9 +77,24 @@
       avatar.setAttribute('aria-label', 'Profile picture: ' + member.name);
       $('.profile-card__value', profile).textContent = member.name;
       const role = $('.role-card');
-      $('.role-card__name', role).textContent = 'Club member';
-      $('.role-card__text', role).textContent = 'Thanks for baking for a cause! Your membership is active.';
+      $('.role-card__name', role).textContent = member.exec ? 'Club executive' : 'Club member';
+      $('.role-card__text', role).textContent = member.exec
+        ? `Signed in as ${member.email}. You can create posts and delete any recipe, forum post, event or announcement.`
+        : 'Thanks for baking for a cause! Your membership is active.';
       $$('a[href^="membership.html"]', role).forEach((a) => a.remove());
+      if (member.exec) {
+        $('.role-card__emblem', role).innerHTML = BFC.icon('shield-check');
+        const out = document.createElement('div');
+        out.className = 'actions-stack';
+        out.innerHTML = `<a class="btn btn--lg btn--between btn--block" href="create-post.html?from=profile">Create a post ${BFC.icon('arrow-right')}</a>
+          <button class="btn btn--lg btn--block btn--secondary" type="button" id="sign-out">${BFC.icon('log-out')}Sign out</button>`;
+        role.appendChild(out);
+        $('#sign-out').addEventListener('click', () => BFC.confirm({
+          title: 'Sign out?', text: 'You’ll go back to the welcome screen. Sign in again to manage club content.',
+          icon: 'log-out', confirmLabel: 'Sign out',
+          onConfirm: () => { BFC.signOut(); location.href = 'login.html'; },
+        }));
+      }
     }
   }
 
@@ -72,6 +123,17 @@
   const form = $('#member-form') || $('#event-form') || $('#apply-form');
   if (!form) return;
   const flow = form.dataset.flow;
+  /* Event registration for an event a club executive created: event-registration.html?event=<id> */
+  const evParam = new URLSearchParams(location.search).get('event');
+  if (flow === 'event' && evParam && BFC.events[evParam] && BFC.events[evParam].created) form.dataset.signup = evParam;
+  const ev = flow === 'event' ? BFC.events[form.dataset.signup] : null;
+  if (BFC.events[form.dataset.signup] && !BFC.eventLive(form.dataset.signup)) {
+    const main = $('.screen-body', form);
+    const what = flow === 'apply' ? 'This job posting' : 'This event';
+    main.innerHTML = `<div class="empty-block"><h1 class="page-title page-title--sm">${what === 'This event' ? 'Event' : 'Posting'} not found</h1><p class="lede">${what} was removed by the club executive.</p><a class="btn btn--lg btn--block" href="registration.html">See club events</a></div>`;
+    $('#form-nav').hidden = true;
+    return;
+  }
   const body = $('.screen-body', form);
   const errNote = $('#step-error');
   const errText = $('span', errNote);
@@ -80,8 +142,21 @@
   let step = 1;
   let method = '';
   /* Membership always has a payment step; event registration does too for non-members (CA$5.00). */
-  const paid = flow === 'membership' || (flow === 'event' && !member);
-  const FEE = flow === 'membership' ? 'CA$15.00' : 'CA$5.00';
+  const price = flow === 'membership' ? 15 : ev ? Number(member ? ev.memberFee : ev.fee) || 0 : 0;
+  const paid = flow === 'membership' || (flow === 'event' && price > 0);
+  const FEE = BFC.money(price);
+  if (ev) {
+    $$('[data-ev-title]', form).forEach((e) => { e.textContent = ev.title; });
+    $$('[data-ev-when]', form).forEach((e) => { e.textContent = ev.when; });
+    $$('[data-ev-where]', form).forEach((e) => { e.textContent = ev.where; });
+    $$('[data-ev-fee]', form).forEach((e) => { e.textContent = FEE; });
+    $$('[data-ev-fee-label]', form).forEach((e) => { e.textContent = `${ev.title} · ${member ? 'member' : 'non-member'} fee`; });
+    const feeNote = $('[data-ev-fee-note]', form);
+    if (feeNote) feeNote.innerHTML = member
+      ? `This event has a <strong>${FEE}</strong> fee for club members.`
+      : `Non-members pay a <strong>${FEE}</strong> event fee. ${Number(ev.memberFee) ? `Club members pay ${BFC.money(ev.memberFee)}.` : 'Club members register for free.'}`;
+    if (ev.created) document.title = 'Register: ' + ev.title + ' · Baking for a Cause';
+  }
 
   /* Already registered / applied: show that instead of letting the form be submitted twice. */
   const signupId = form.dataset.signup;

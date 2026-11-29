@@ -62,6 +62,17 @@
   /* ---- Delete one of the visitor's recipes: confirm first, then a countdown with Undo ------------
      onDeleted() runs right after deleting, onRestored() after Undo. */
   function deleteRecipe(id, { onDeleted, onRestored, onClose } = {}) {
+    /* Club recipes (executive only): hidden for everyone; Undo brings them back. */
+    if (BFC.builtin[id] && BFC.isExec()) {
+      BFC.deleteBuiltin({
+        key: 'recipe:' + id, noun: 'recipe', name: BFC.builtin[id].title,
+        text: 'will be removed from Recipes and from members’ saved recipes.',
+        onDeleted: () => { BFC.syncCatalog(); if (onDeleted) onDeleted(); },
+        onRestored: () => { BFC.syncCatalog(); if (onRestored) onRestored(); },
+        onClose,
+      });
+      return;
+    }
     const r = BFC.recipes.get(id);
     if (!r) return;
     BFC.confirmDelete({
@@ -85,6 +96,15 @@
     });
   }
 
+  /* Executive-only "Delete" row for club content (recipes here; posts, events and threads elsewhere). */
+  const adminRow = (label) => {
+    const row = document.createElement('div');
+    row.className = 'thread__actions admin-actions';
+    row.innerHTML = `<button class="btn-soft btn-soft--danger" type="button" data-admin-delete>${ICON('trash-2')}${esc(label || 'Delete')}</button>`;
+    return row;
+  };
+  BFC.adminRow = adminRow;
+
   /* ---- Recipe page (recipe.html?id=…): built-in recipes and the visitor's own -------------------- */
   const view = $('#shared-recipe-view');
   if (view) {
@@ -101,6 +121,7 @@
         <a class="btn btn--lg btn--block" href="recipes.html">Browse recipes</a></div>`;
     };
     const show = () => {
+      if (builtin && !BFC.catalog[id]) { notFound('Recipe deleted', 'A club executive removed this recipe.'); return; }
       const d = builtin || (id ? BFC.recipes.get(id) : BFC.recipes.all()[0]);
       if (!d) { notFound('Recipe not found', 'This recipe was deleted or isn’t on this device.'); return; }
       const mine = !builtin;
@@ -109,7 +130,8 @@
       const by = mine ? `Shared by you · ${esc(BFC.timeAgo(d.updatedAt || d.createdAt))}` : `By ${esc(d.author || 'BfC Kitchen Team')} · Baking for a Cause`;
       view.innerHTML = `<h1 class="page-title page-title--sm">${esc(d.title)}</h1>
         <p class="recipe-byline">${by}</p>
-        ${mine ? `<div class="thread__actions"><a class="btn-soft" href="share-recipe.html?edit=${encodeURIComponent(d.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete-recipe>${ICON('trash-2')}Delete</button></div>` : ''}`
+        ${mine ? `<div class="thread__actions"><a class="btn-soft" href="share-recipe.html?edit=${encodeURIComponent(d.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete-recipe>${ICON('trash-2')}Delete</button></div>`
+    : BFC.isExec() ? `<div class="thread__actions admin-actions"><button class="btn-soft btn-soft--danger" type="button" data-delete-recipe>${ICON('trash-2')}Delete recipe</button></div>` : ''}`
         + renderRecipe(d, false);
       BFC.enhancePhotos(view);
       const del = $('[data-delete-recipe]', view);
@@ -148,8 +170,48 @@
       });
       BFC.refilter();
     }
-    Object.keys(BFC.catalog).forEach((id) => list.insertBefore(BFC.recipeCard(BFC.catalog[id]), empty));
-    renderMine();
+    /* Club recipes; executives get a Delete button on each. */
+    const clubCard = (d) => {
+      const card = BFC.recipeCard(d);
+      if (BFC.isExec()) {
+        const row = adminRow();
+        $('.recipe-card__body', card).appendChild(row);
+        $('[data-admin-delete]', row).addEventListener('click', () => deleteRecipe(d.id, {
+          onDeleted: () => BFC.removeAnimated(card, BFC.refilter),
+          onRestored: renderAll,
+        }));
+      }
+      return card;
+    };
+    function renderAll() {
+      $$('[data-recipe-id]', list).forEach((c) => c.remove());
+      Object.keys(BFC.catalog).forEach((id) => list.insertBefore(clubCard(BFC.catalog[id]), empty));
+      renderMine();
+    }
+    renderAll();
+  }
+
+  /* ---- Hand-made recipe pages (Rosemary Focaccia, Brown Butter Cookies) ----------------------- */
+  const fixed = !view && $('.recipe-view') && $('.recipe-actions[data-recipe-id]');
+  if (fixed && BFC.builtin[fixed.dataset.recipeId]) {
+    const id = fixed.dataset.recipeId;
+    const art = $('.recipe-view');
+    const original = art.innerHTML;
+    const gone = (title, text) => {
+      fixed.hidden = true;
+      art.innerHTML = `<div class="empty-block"><h1 class="page-title page-title--sm">${esc(title)}</h1><p class="lede">${esc(text)}</p><a class="btn btn--lg btn--block" href="recipes.html">Browse recipes</a></div>`;
+    };
+    const setup = () => {
+      if (!BFC.isExec()) return;
+      const row = adminRow('Delete recipe');
+      $('.page-title', art).after(row);
+      $('[data-admin-delete]', row).addEventListener('click', () => deleteRecipe(id, {
+        onDeleted: () => gone('Recipe deleted', `“${BFC.builtin[id].title}” was removed from the Recipes page.`),
+        onRestored: () => { art.innerHTML = original; fixed.hidden = false; BFC.enhancePhotos(art); setup(); },
+      }));
+    };
+    if (!BFC.catalog[id]) gone('Recipe deleted', 'A club executive removed this recipe.');
+    else setup();
   }
 
   /* ---- Share Recipe flow ------------------------------------------------------------------ */
@@ -307,23 +369,7 @@
   const grid = $('#photo-grid');
   const drop = $('#dropzone');
   const photoNote = $('#photo-note');
-  const readPhoto = (file) => new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onerror = rej;
-    fr.onload = () => {
-      const img = new Image();
-      img.onerror = rej;
-      img.onload = () => {
-        const s = Math.min(1, 1000 / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        res(c.toDataURL('image/jpeg', 0.82));
-      };
-      img.src = fr.result;
-    };
-    fr.readAsDataURL(file);
-  });
+  const readPhoto = BFC.readPhoto;
   function drawPhotos() {
     $('#photo-count').textContent = `${photos.length} of 5 photos`;
     grid.hidden = !photos.length;
