@@ -27,6 +27,7 @@
   BFC.db = {
     kind, /* 'device' | 'session' | 'tab' */
     get(key, fallback) {
+      key = scoped(key);
       let raw = null;
       if (area) { try { raw = area.getItem(key); } catch (e) { /* ignore */ } }
       if (raw == null && key in tabStore) raw = tabStore[key];
@@ -36,6 +37,7 @@
     },
     /* Returns false when the value could not be stored (e.g. storage full). */
     set(key, value) {
+      key = scoped(key);
       const raw = JSON.stringify(value);
       memory[key] = raw;
       if (area) { try { area.setItem(key, raw); return true; } catch (e) { return false; } }
@@ -43,32 +45,87 @@
       return true;
     },
     remove(key) {
+      key = scoped(key);
       delete memory[key];
       if (area) { try { area.removeItem(key); } catch (e) { /* ignore */ } }
       if (key in tabStore) { delete tabStore[key]; writeTab(); }
     },
   };
+  /* Personal state. A signed-in member keeps their own copy (stored under "<key>@<email>"), so it
+     follows their account rather than whoever else uses this device. Guests and the executive use the
+     plain key. Shared content (recipes, questions, posts, …) is not personal. */
+  const PERSONAL = ['bfc.savedRecipes', 'bfc.signups', 'bfc.likes', 'bfc.thumbs', 'bfc.notices', 'bfc.noticesRead'];
+  function scoped(key) {
+    if (PERSONAL.indexOf(key) < 0) return key;
+    const s = BFC.db.get('bfc.session', null);
+    return s && s.role === 'member' && s.email ? key + '@' + s.email : key;
+  }
   const db = BFC.db;
   if (!db.get('bfc.firstVisit')) db.set('bfc.firstVisit', Date.now());
 
   /* ==== Who is using the app ================================================================
-     Guest (default), club member (joined on this device) or club executive (signed in with the
-     executive account). The executive counts as a member everywhere and can also create posts and
-     delete any content. Prototype only: the one executive account is checked on this device. */
+     Guest (default), club member (signed in with the account they created when joining) or club
+     executive (signed in with the executive account). The executive counts as a member everywhere and
+     can also create posts and delete any content. Prototype only: accounts are kept on this device. */
   const EXEC = { email: 'clubexec@ucalgary.ca', password: 'BfC123', name: 'BfC Executive' };
-  BFC.isExec = () => { const s = db.get('bfc.session', null); return !!(s && s.role === 'exec'); };
-  BFC.member = () => (BFC.isExec() ? { name: EXEC.name, email: EXEC.email, exec: true } : db.get('bfc.member', null));
+  const norm = (email) => String(email || '').trim().toLowerCase();
+  const session = () => db.get('bfc.session', null);
+  /* Memberships made before accounts had passwords can't be signed in to; start those visitors as guests. */
+  db.remove('bfc.member');
+  /* { name, email, password, diet, payment: { method: 'card' | 'apple', cardName, number, exp }, joinedAt }
+     The card's security code is never saved. */
+  BFC.accounts = {
+    all() { const a = db.get('bfc.accounts', []); return Array.isArray(a) ? a : []; },
+    find(email) { const e = norm(email); return this.all().find((x) => x.email === e) || null; },
+    save(acc) { db.set('bfc.accounts', this.all().filter((x) => x.email !== acc.email).concat(acc)); },
+  };
+  BFC.emailTaken = (email) => norm(email) === EXEC.email || !!BFC.accounts.find(email);
+  BFC.isExec = () => { const s = session(); return !!(s && s.role === 'exec'); };
+  BFC.member = () => {
+    const s = session();
+    if (s && s.role === 'exec') return { name: EXEC.name, email: EXEC.email, exec: true };
+    const acc = s && s.role === 'member' ? BFC.accounts.find(s.email) : null;
+    if (!acc) return null;
+    const m = Object.assign({}, acc);
+    delete m.password;
+    return m;
+  };
   BFC.isGuest = () => !BFC.member();
-  /* Who made a piece of user content on this device: the signed-in executive, or the visitor (guest or
-     member). Content saved before owners were recorded belongs to the visitor. */
-  BFC.ownerKey = () => (BFC.isExec() ? 'exec' : 'visitor');
+  /* Who made a piece of user content on this device: the executive, a member, or the visitor (guest).
+     Content saved before owners were recorded belongs to the visitor. */
+  BFC.ownerKey = () => { const s = session(); return BFC.isExec() ? 'exec' : BFC.member() ? 'member:' + s.email : 'visitor'; };
   BFC.isMine = (x) => !!x && (x.owner || 'visitor') === BFC.ownerKey();
+  BFC.payLabel = (pm) => (!pm ? 'None saved' : pm.method === 'apple' ? 'Apple Pay' : `Card ending in ${pm.last4 || ''}`);
   BFC.authorName = () => { const m = BFC.member(); return m ? m.name : 'Guest'; };
-  /* true when the email and password match the club executive account (email is not case-sensitive). */
+  /* 'exec' or 'member' when the email and password match an account (email is not case-sensitive,
+     the password is); false otherwise. */
   BFC.signIn = (email, password) => {
-    if (String(email || '').trim().toLowerCase() !== EXEC.email || String(password || '') !== EXEC.password) return false;
-    db.set('bfc.session', { role: 'exec', email: EXEC.email, at: Date.now() });
-    return true;
+    const e = norm(email), pw = String(password || '');
+    if (e === EXEC.email && pw === EXEC.password) { db.set('bfc.session', { role: 'exec', email: EXEC.email, at: Date.now() }); return 'exec'; }
+    const acc = BFC.accounts.find(e);
+    if (acc && acc.password && acc.password === pw) { db.set('bfc.session', { role: 'member', email: acc.email, at: Date.now() }); return 'member'; }
+    return false;
+  };
+  /* Join the club: create the account and sign in. What the guest saved, registered for and posted on
+     this device moves to the new account (that's the "sign up to keep it" promise). */
+  BFC.signUp = (acc) => {
+    acc = Object.assign({}, acc, { email: norm(acc.email) });
+    const carry = PERSONAL.map((k) => [k, db.get(k, null)]);
+    PERSONAL.forEach((k) => db.remove(k));
+    BFC.accounts.save(acc);
+    db.set('bfc.session', { role: 'member', email: acc.email, at: Date.now() });
+    carry.forEach(([k, v]) => { if (v != null) db.set(k, v); });
+    const key = BFC.ownerKey();
+    const adopt = (x) => { if (!x || (x.owner || 'visitor') !== 'visitor') return false; x.owner = key; return true; };
+    const recipes = db.get('bfc.recipes', []);
+    if (Array.isArray(recipes)) { recipes.forEach((r) => { if (adopt(r)) r.authorName = acc.name; }); db.set('bfc.recipes', recipes); }
+    const questions = db.get('bfc.questions', []);
+    if (Array.isArray(questions)) { questions.forEach(adopt); db.set('bfc.questions', questions); }
+    ['bfc.answers', 'bfc.replies'].forEach((k) => {
+      const o = db.get(k, {});
+      Object.keys(o).forEach((pid) => (o[pid] || []).forEach((x) => { if (adopt(x) && x.author === 'You') x.author = acc.name; }));
+      db.set(k, o);
+    });
   };
   BFC.signOut = () => db.remove('bfc.session');
   /* A message to show as a toast on the next page that loads. */
@@ -763,7 +820,7 @@
     renderNotices();
   };
   const readIds = () => db.get('bfc.noticesRead', []);
-  const allNotices = () => db.get('bfc.notices', []).concat(SEED).sort((a, b) => b.at - a.at);
+  const allNotices = () => db.get('bfc.notices', []).concat(SEED.filter((n) => n.id !== 'seed-welcome' || BFC.isGuest())).sort((a, b) => b.at - a.at);
   const isUnread = (n) => !n.read && !readIds().includes(n.id);
   BFC.timeAgo = (at) => {
     const d = new Date(at);

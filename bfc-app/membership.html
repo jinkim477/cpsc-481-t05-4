@@ -37,6 +37,7 @@
 
     <section class="step" data-step="1" aria-label="Member details">
       <p class="lede">Join a community that bakes for a cause. Connect with UCalgary students and take part in club events. Only $15.00 annually. </p>
+      <p class="hint hint--signin">Already a member? <a href="login.html?signin">Sign in</a></p>
       <div class="form">
         <div class="field">
           <label class="field__label" for="f-name">Full Name <span class="req">*</span></label>
@@ -45,6 +46,14 @@
         <div class="field">
           <label class="field__label" for="f-email">UCalgary Email <span class="req">*</span></label><p class="hint">Use your @ucalgary.ca student email.</p>
           <label class="input"><input id="f-email" type="email" placeholder="Your UCalgary Email" autocomplete="email"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></svg></label>
+        </div>
+        <div class="field">
+          <label class="field__label" for="f-password">Create a Password <span class="req">*</span></label><p class="hint">At least 8 characters. You’ll sign in with your UCalgary email and this password.</p>
+          <label class="input input--lead"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg><input id="f-password" type="password" placeholder="Password" autocomplete="new-password"><button class="input__reveal" type="button" data-reveal aria-label="Show passwords" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg></button></label>
+        </div>
+        <div class="field">
+          <label class="field__label" for="f-password2">Confirm Password <span class="req">*</span></label>
+          <label class="input input--lead"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg><input id="f-password2" type="password" placeholder="Type it again" autocomplete="new-password"></label>
         </div>
         <div class="field">
           <label class="field__label" for="f-diet">Dietary Restrictions/Allergies</label>
@@ -56,6 +65,7 @@
 
     <section class="step" data-step="2" aria-label="Payment" hidden>
       <div class="form">
+        <p class="note" id="pay-save-note"><span>Your card details aren’t saved. We only keep the last four digits so you can tell which card you used.</span></p>
         <div class="chip-group" style="gap:12px">
           <p class="chip-group__title">Payment method <span class="req">*</span></p>
           <div class="chips" role="group" aria-label="Payment method">
@@ -96,7 +106,7 @@
       <div class="success">
         <span class="success__emblem"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span>
         <h1 class="success__title">You’re a Member!</h1>
-        <p class="success__text">Welcome to Baking for a Cause, <span id="s-first">Alex</span>! Your registration is complete. Let’s bake together.</p>
+        <p class="success__text">Welcome to Baking for a Cause, <span id="s-first">Alex</span>! Your registration is complete and you’re signed in. Next time, sign in with your UCalgary email and password.</p>
       </div>
       <section class="reg-summary">
         <h2 class="reg-summary__title">Registration summary</h2>
@@ -104,6 +114,7 @@
         <div class="sum-row sum-row--strong"><dt>Full name</dt><dd id="s-name"></dd></div>
         <div class="sum-row"><dt>UCalgary email</dt><dd id="s-email"></dd></div>
         <div class="sum-row"><dt>Dietary / allergies</dt><dd id="s-diet"></dd></div>
+        <div class="sum-row"><dt>Password</dt><dd>Created ••••••••</dd></div>
         <div class="sum-sep" role="separator"></div>
         <div class="sum-row"><dt>Membership</dt><dd>Baking for a Cause<br>University of Calgary</dd></div>
         <div class="sum-row"><dt>Payment</dt><dd id="s-pay"></dd></div>

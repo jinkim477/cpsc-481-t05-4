@@ -5,13 +5,10 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
   const BFC = window.BFC;
-  const store = {
-    get() { return BFC.member(); },
-    set(m) { BFC.db.set('bfc.member', m); },
-  };
+  const store = { get() { return BFC.member(); } };
   const firstName = (n) => (n || '').trim().split(/\s+/)[0] || '';
 
-  /* ---- Login: "Sign in" opens the email + password form (club executive account) ---------------- */
+  /* ---- Login: "Sign in" opens the email + password form (members and the club executive) -------- */
   const loginForm = $('#login-form');
   if (loginForm) {
     const choice = $('#login-choice');
@@ -24,6 +21,7 @@
     };
     $('#sign-in').addEventListener('click', () => open(true));
     $('#login-back').addEventListener('click', () => open(false));
+    if (new URLSearchParams(location.search).has('signin')) open(true);
     reveal.addEventListener('click', () => {
       const show = pass.type === 'password';
       pass.type = show ? 'text' : 'password';
@@ -34,7 +32,13 @@
     loginForm.addEventListener('input', () => { err.hidden = true; $$('.is-invalid', loginForm).forEach((x) => x.classList.remove('is-invalid')); });
     loginForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (BFC.signIn(email.value, pass.value)) {
+      const who = BFC.signIn(email.value, pass.value);
+      if (who === 'member') {
+        BFC.flash(`Welcome back, ${firstName(BFC.member().name)}!`);
+        location.href = 'announcements.html';
+        return;
+      }
+      if (who) {
         BFC.notify({ icon: 'shield-check', title: 'Signed in as club executive', text: 'You can create posts from the + menu and delete any content in the app.', href: 'profile.html' });
         BFC.flash('Signed in as club executive.');
         location.href = 'announcements.html';
@@ -80,21 +84,48 @@
       $('.role-card__name', role).textContent = member.exec ? 'Club executive' : 'Club member';
       $('.role-card__text', role).textContent = member.exec
         ? `Signed in as ${member.email}. You can create posts and delete any recipe, forum post, event or announcement.`
-        : 'Thanks for baking for a cause! Your membership is active.';
-      $$('a[href^="membership.html"]', role).forEach((a) => a.remove());
-      if (member.exec) {
-        $('.role-card__emblem', role).innerHTML = BFC.icon('shield-check');
-        const out = document.createElement('div');
-        out.className = 'actions-stack';
-        out.innerHTML = `<a class="btn btn--lg btn--between btn--block" href="create-post.html?from=profile">Create a post ${BFC.icon('arrow-right')}</a>
-          <button class="btn btn--lg btn--block btn--secondary" type="button" id="sign-out">${BFC.icon('log-out')}Sign out</button>`;
-        role.appendChild(out);
-        $('#sign-out').addEventListener('click', () => BFC.confirm({
-          title: 'Sign out?', text: 'You’ll go back to the welcome screen. Sign in again to manage club content.',
-          icon: 'log-out', confirmLabel: 'Sign out',
-          onConfirm: () => { BFC.signOut(); location.href = 'login.html'; },
-        }));
+        : `Signed in as ${member.email}. Thanks for baking for a cause! Your membership is active.`;
+      $$('a[href^="membership.html"], a[href^="login.html"]', role).forEach((a) => a.remove());
+      if (member.exec) $('.role-card__emblem', role).innerHTML = BFC.icon('shield-check');
+      const out = document.createElement('div');
+      out.className = 'actions-stack';
+      out.innerHTML = (member.exec ? `<a class="btn btn--lg btn--between btn--block" href="create-post.html?from=profile">Create a post ${BFC.icon('arrow-right')}</a>` : '')
+        + `<button class="btn btn--lg btn--block btn--secondary" type="button" id="sign-out">${BFC.icon('log-out')}Sign out</button>`;
+      role.appendChild(out);
+      $('#sign-out').addEventListener('click', () => BFC.confirm({
+        title: 'Sign out?',
+        text: member.exec ? 'You’ll go back to the welcome screen. Sign in again to manage club content.'
+          : 'You’ll go back to the welcome screen. Your saved recipes and registrations stay with your account. Sign in again to see them.',
+        icon: 'log-out', confirmLabel: 'Sign out',
+        onConfirm: () => { BFC.signOut(); location.href = 'login.html'; },
+      }));
+      /* Details from the membership form, used to fill in event registrations */
+      const activityEl = $('#activity');
+      if (!member.exec && activityEl) {
+        const esc = BFC.esc;
+        const card = document.createElement('section');
+        card.className = 'card saved-details';
+        card.id = 'saved-details';
+        card.setAttribute('aria-label', 'Saved details');
+        card.innerHTML = `<p class="field-label">Saved details</p>
+          <dl class="sum-list">
+            <div class="sum-row"><dt>UCalgary email</dt><dd>${esc(member.email)}</dd></div>
+            <div class="sum-row"><dt>Dietary / allergies</dt><dd>${esc(member.diet || 'None provided')}</dd></div>
+            <div class="sum-row"><dt>Membership paid with</dt><dd>${esc(BFC.payLabel(member.payment))}</dd></div>
+          </dl>
+          <p class="hint">We fill in your name, email and dietary info when you register for an event, and you can still change them there. Card details are never saved.</p>`;
+        activityEl.before(card);
       }
+    }
+  } else {
+    /* Guests: offer signing in next to "Sign Up!" on the profile */
+    const role = $('.role-card');
+    if (role) {
+      const a = document.createElement('a');
+      a.className = 'btn btn--lg btn--block btn--secondary';
+      a.href = 'login.html?signin';
+      a.innerHTML = `${BFC.icon('log-in')}Sign in`;
+      role.appendChild(a);
     }
   }
 
@@ -123,6 +154,14 @@
   const form = $('#member-form') || $('#event-form') || $('#apply-form');
   if (!form) return;
   const flow = form.dataset.flow;
+  /* Already signed in: there's nothing to join. */
+  if (flow === 'membership' && member) {
+    $('.screen-body', form).innerHTML = `<div class="empty-block"><h1 class="page-title page-title--sm">${member.exec ? 'Signed in as club executive' : 'You’re already a member'}</h1>
+      <p class="lede">${member.exec ? 'The club executive account already has full access.' : `Your membership is active, ${BFC.esc(firstName(member.name))}. Thanks for baking for a cause!`}</p>
+      <a class="btn btn--lg btn--block" href="profile.html">Go to profile</a></div>`;
+    $('#form-nav').hidden = true;
+    return;
+  }
   /* Event registration for an event a club executive created: event-registration.html?event=<id> */
   const evParam = new URLSearchParams(location.search).get('event');
   if (flow === 'event' && evParam && BFC.events[evParam] && BFC.events[evParam].created) form.dataset.signup = evParam;
@@ -136,7 +175,6 @@
   }
   const body = $('.screen-body', form);
   const errNote = $('#step-error');
-  const errText = $('span', errNote);
   const panels = $$('[data-step]', form);
   const val = (id) => $(id).value.trim();
   let step = 1;
@@ -160,6 +198,7 @@
 
   /* Already registered / applied: show that instead of letting the form be submitted twice. */
   const signupId = form.dataset.signup;
+  const signupIdEarly = signupId;
   if (signupId && BFC.signups.has(signupId)) {
     const note = $('#already-note');
     if (note) note.hidden = false;
@@ -169,20 +208,75 @@
   const guestNote = $('#done-guest-note');
   if (guestNote) guestNote.hidden = !BFC.isGuest();
 
+  /* Errors show right under the field they belong to (not at the top of the form). */
   const mark = (el, bad) => { (el.closest('.input') || el).classList.toggle('is-invalid', bad); };
-  const showErr = (msg) => { errText.textContent = msg || 'Please fill in all required fields before continuing.'; errNote.hidden = false; };
-  const clearErr = () => { errNote.hidden = true; $$('.is-invalid', form).forEach((e) => e.classList.remove('is-invalid')); };
+  const holder = (el) => el.closest('.field') || el.closest('.chip-group') || el;
+  const dropErr = (el) => {
+    const h = holder(el);
+    const old = $(':scope > .field-error', h);
+    if (old) old.remove();
+    mark(el, false);
+    const input = el.matches('input, textarea') ? el : null;
+    if (input) { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); }
+  };
+  let errSeq = 0;
+  const fieldErr = (el, html) => {
+    dropErr(el);
+    mark(el, true);
+    const msg = document.createElement('p');
+    msg.className = 'field-error';
+    msg.id = 'err-' + (++errSeq);
+    msg.setAttribute('role', 'alert');
+    msg.innerHTML = `${BFC.icon('circle-alert')}<span>${html}</span>`;
+    holder(el).appendChild(msg);
+    if (el.matches('input, textarea')) { el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', msg.id); }
+  };
+  /* Bring the first problem into view (below the sticky header) and put the cursor there. */
+  const reveal = (el) => {
+    holder(el).scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (el.matches('input, textarea')) el.focus({ preventScroll: true });
+  };
+  const report = (errors) => {
+    errors.forEach(([el, html]) => fieldErr(el, html));
+    if (errors.length) reveal(errors[0][0]);
+    return !errors.length;
+  };
+  const clearErr = () => {
+    errNote.hidden = true;
+    $$('.field-error', form).forEach((e) => e.remove());
+    $$('.is-invalid', form).forEach((e) => e.classList.remove('is-invalid'));
+    $$('[aria-invalid]', form).forEach((e) => { e.removeAttribute('aria-invalid'); e.removeAttribute('aria-describedby'); });
+  };
 
-  /* Prefill from an existing membership (event registration) */
+  /* Show / hide both password fields */
+  $$('[data-reveal]', form).forEach((btn) => btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    const show = btn.getAttribute('aria-pressed') !== 'true';
+    $$('input[type=password], input[data-pw]', form).forEach((i) => { i.dataset.pw = '1'; i.type = show ? 'text' : 'password'; });
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? 'Hide passwords' : 'Show passwords');
+    btn.innerHTML = BFC.icon(show ? 'eye-off' : 'eye');
+  }));
+
+  /* Prefill from the signed-in member's account (event registration) */
   const saved = store.get();
   if (flow !== 'membership' && saved) {
     $('#f-name').value = saved.name; $('#f-email').value = saved.email;
     if (flow === 'event' && saved.diet) $('#f-diet').value = saved.diet;
+    if (flow === 'event' && !saved.exec && !(signupIdEarly && BFC.signups.has(signupIdEarly))) {
+      const n = document.createElement('p');
+      n.className = 'note note--saved';
+      n.id = 'prefill-note';
+      n.innerHTML = `${BFC.icon('circle-check')}<span>We filled this in from your membership. Change anything that’s different for this event.</span>`;
+      $('[data-step="1"] .form', form).before(n);
+    }
   }
 
+  /* Typing in a field clears its message; for the passwords, fixing one clears the "don't match" on the other. */
   form.addEventListener('input', (e) => {
-    mark(e.target, false);
-    if (!$$('.is-invalid', form).length) errNote.hidden = true;
+    if (!e.target.matches('input, textarea')) return;
+    dropErr(e.target);
+    if (e.target.id === 'f-password' && $('#f-password2')) dropErr($('#f-password2'));
   });
   $$('label.input', form).forEach((l) => l.addEventListener('click', () => { const i = $('input, textarea', l); if (i) i.focus(); }));
 
@@ -202,42 +296,54 @@
     method = c.dataset.method;
     $$('[data-method]', form).forEach((o) => o.setAttribute('aria-pressed', String(o === c)));
     $('#card-fields').hidden = method === 'apple';
-    $('.chip-group', form).classList.remove('is-invalid');
-    if (!$$('.is-invalid', form).length) errNote.hidden = true;
+    dropErr($('.chip-group', form));
   }));
+
+  /* Members: pre-select the payment method they joined with. Card details are never saved (only the
+     last four digits, as a reminder of which card they used), so the card itself is entered each time. */
+  if (flow === 'event' && paid && saved && saved.payment) {
+    const pm = saved.payment;
+    const chip = $(`[data-method="${pm.method}"]`, form);
+    if (chip) chip.click();
+    const n = document.createElement('p');
+    n.className = 'note note--saved';
+    n.id = 'pay-saved-note';
+    n.innerHTML = `${BFC.icon('circle-check')}<span>${pm.method === 'card' ? `You paid your membership with the card ending in ${BFC.esc(pm.last4 || '')}. For your security, card details aren’t saved, so enter your card to pay.` : 'Apple Pay is selected, as you used it for your membership. You can choose a card instead.'}</span>`;
+    $('[data-step="2"] .form', form).prepend(n);
+  }
 
   function validate() {
     clearErr();
+    const errors = [];
+    const need = (el, ok, html) => { if (!ok) errors.push([el, html]); return ok; };
     if (step === 1) {
       const name = $('#f-name'), email = $('#f-email');
-      const bad = [];
-      if (!name.value.trim()) bad.push(name);
-      if (!email.value.trim()) bad.push(email);
-      if (flow === 'apply' && !$('#f-avail').value.trim()) bad.push($('#f-avail'));
-      bad.forEach((el) => mark(el, true));
-      if (bad.length) { showErr(); bad[0].focus(); return false; }
-      if (!/^[^\s@]+@([a-z0-9-]+\.)*ucalgary\.ca$/i.test(email.value.trim())) {
-        mark(email, true); showErr('Please use your @ucalgary.ca student email.'); email.focus(); return false;
+      need(name, name.value.trim(), 'Enter your full name.');
+      const e = email.value.trim();
+      if (need(email, e, 'Enter your UCalgary email.')
+        && need(email, /^[^\s@]+@([a-z0-9-]+\.)*ucalgary\.ca$/i.test(e), 'Use your @ucalgary.ca student email.')
+        && flow === 'membership') need(email, !BFC.emailTaken(e), 'An account with this email already exists. <a href="login.html?signin">Sign in instead</a>.');
+      if (flow === 'membership') {
+        const pw = $('#f-password'), pw2 = $('#f-password2');
+        if (need(pw, pw.value, 'Create a password.')) need(pw, pw.value.length >= 8, `Use at least 8 characters (you have ${pw.value.length}).`);
+        if (need(pw2, pw2.value, 'Type your password again.') && pw.value) need(pw2, pw.value === pw2.value, 'Passwords don’t match. Type the same password in both fields.');
       }
+      if (flow === 'apply') need($('#f-avail'), $('#f-avail').value.trim(), 'Enter your weekly availability.');
     }
     if (step === 2) {
-      if (!method) { showErr('Please choose a payment method.'); $('.chip-group', form).classList.add('is-invalid'); return false; }
+      need($('.chip-group', form), method, 'Choose a payment method.');
       if (method === 'card') {
         const digits = num.value.replace(/\s/g, '');
         const m = /^(\d{2}) \/ (\d{2})$/.exec(exp.value);
         const now = new Date();
         const expOk = m && +m[1] >= 1 && +m[1] <= 12 && (2000 + +m[2]) * 12 + +m[1] >= now.getFullYear() * 12 + now.getMonth() + 1;
-        const checks = [[$('#p-name'), $('#p-name').value.trim()], [num, digits.length >= 13], [exp, expOk], [cvc, /^\d{3,4}$/.test(cvc.value)]];
-        checks.forEach(([el, ok]) => mark(el, !ok));
-        const bad = checks.find(([, ok]) => !ok);
-        if (bad) {
-          const empty = checks.some(([el]) => !el.value.trim());
-          showErr(empty ? 'Please fill in all required fields before continuing.' : 'Please check your card details.');
-          bad[0].focus(); return false;
-        }
+        need($('#p-name'), $('#p-name').value.trim(), 'Enter the name on your card.');
+        if (need(num, digits, 'Enter your card number.')) need(num, digits.length >= 13, 'This card number is too short.');
+        if (need(exp, exp.value.trim(), 'Enter the expiry date.')) need(exp, expOk, m ? 'This card has expired or the month isn’t valid.' : 'Use the format MM / YY.');
+        if (need(cvc, cvc.value, 'Enter the security code.')) need(cvc, /^\d{3,4}$/.test(cvc.value), 'Use the 3 or 4 digits on your card.');
       }
     }
-    return true;
+    return report(errors);
   }
 
   function goto(n) {
@@ -258,7 +364,9 @@
   function finish() {
     const name = val('#f-name'), email = val('#f-email'), diet = $('#f-diet') ? val('#f-diet') : '';
     if (flow === 'membership') {
-      store.set({ name, email, diet, joinedAt: Date.now() });
+      const payment = method === 'apple' ? { method: 'apple' }
+        : { method: 'card', last4: num.value.replace(/\s/g, '').slice(-4) }; /* card details are never saved */
+      BFC.signUp({ name, email, password: $('#f-password').value, diet, payment, joinedAt: Date.now() });
       BFC.notify({ icon: 'users', title: 'Welcome to the club, ' + firstName(name) + '!', text: 'Your Baking for a Cause membership is active.', href: 'profile.html' });
       if (guestNote) guestNote.hidden = true;
     }
