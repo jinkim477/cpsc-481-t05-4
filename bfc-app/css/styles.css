@@ -1084,3 +1084,22 @@ html.is-leaving .screen-body, html.is-leaving .login { opacity: 0; transform: tr
 .reg-count .icon { font-size: 15px; }
 .reg-count strong { font-weight: 700; }
 .reg-count--block { justify-content: center; padding: 12px 18px; font-size: 13px; }
+
+/* ==== 26. Members: password fields, saved details ==================================== */
+.hint--signin { margin-top: -6px; font-size: 13px; }
+.hint--signin a, .login__join a { color: var(--color-accent-strong, var(--color-ink)); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.login__join { margin: 2px 0 0; text-align: center; font-size: 13px; color: var(--color-muted); }
+.note--saved .icon { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.saved-details { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.saved-details dd { text-align: right; overflow-wrap: anywhere; }
+
+/* Inline field errors (membership, event registration) */
+.field-error { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; font-size: 12px; line-height: 1.45; color: var(--color-error); }
+.field-error .icon { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.field-error a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.field-error:not([hidden]) { animation: bfc-slide-down 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .field-error { animation: none !important; } }
+
+/* Free events: the payment step shows the price instead of a card form */
+.note--free strong { font-weight: 700; }
+.summary-box__row--discount span:last-child { color: var(--color-accent); font-weight: 600; }

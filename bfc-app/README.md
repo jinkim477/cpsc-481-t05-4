@@ -1,6 +1,6 @@
 # Baking for a Cause – HTML/CSS prototype
 
-Plain HTML, CSS and a little JavaScript for the **Guest User** and **Club Executive** screens of the BfC Figma file. No build step, no dependencies: open `index.html` (screen list) or `login.html` (the real first screen) in a browser, or serve the folder with any static server.
+Plain HTML, CSS and a little JavaScript for the **Guest User**, **Club Member** and **Club Executive** screens of the BfC Figma file. No build step, no dependencies: open `index.html` (screen list) or `login.html` (the real first screen) in a browser, or serve the folder with any static server.
 
 ```
 index.html            list of every screen
@@ -27,8 +27,9 @@ assets/photos         photos exported from Figma; assets/photos/recipes/ holds i
 - Deleting anything you posted (recipe, question, answer, reply) asks first. After you confirm, the dialog stays open with an 8-second countdown: Undo restores it, Done closes the dialog straight away.
 - Tap any recipe photo to view it full screen; swipe, drag or use the arrows (or arrow keys) to move between photos.
 - **Club executive:** on the login screen choose “Sign in” and use `clubexec@ucalgary.ca` / `BfC123` (any other email or password shows “Incorrect login”). Executives get an ADMIN badge, an Executive Menu with “Create post” (Event or Update: basics, event details, photos, caption & Instagram, preview, published), Pin/Unpin and Delete on every announcement, and Delete on every recipe, forum discussion, answer, reply and club event. Deletes use the same confirm + Undo countdown as everywhere else. Sign out from the profile. This is a prototype: the account is checked in the browser, and “Post to Instagram” is simulated.
+- **Club member:** join from Registration → Club Membership (details, a password of at least 8 characters, then payment). Joining signs you in, and what you saved as a guest on this device (saved recipes, registrations, likes, notifications) moves to your account. Recipes, questions, answers and replies keep the author they were posted as, so a guest's recipe stays "By Guest". Members don't see the "stored on this device only" warnings. Their name, email and dietary info are saved, so event registrations come pre-filled (they can still change anything). Card details are not saved: only the payment method and the card's last four digits are kept, so a paid event pre-selects the method and the member enters their card. The profile shows these saved details and a Sign out button. Sign back in from the login screen with your UCalgary email and password. Each account (every member, and the club executive) keeps its own saved recipes, registrations, likes and notifications, separate from the guest's and from other accounts on the same device.
 - Guests can do everything a real user can: share, edit and delete recipes; save and like recipes and posts; ask, edit and delete questions; answer, reply and vote in discussions; register for events and apply for jobs. All of it persists and shows up across pages, in the notifications panel and on the profile ("Your activity").
-- Guest data is stored on this device only (`localStorage`; if the browser blocks that, `sessionStorage`, then the tab itself). Guests are told so when they save a recipe or complete a registration/application, with a link to sign up. Nothing is sent anywhere. Card details are checked in the page and only the last four digits are kept for the confirmation screen.
+- Guest data is stored on this device only (`localStorage`; if the browser blocks that, `sessionStorage`, then the tab itself). Guests are told so when they save a recipe or complete a registration/application, with a link to sign up. Nothing is sent anywhere. Card details are checked in the page. Only the last four digits are kept, for the confirmation screen and the member's profile. This is a prototype, so member passwords are stored in plain text in the browser. A real app would keep them on a server.
 - Pages fade in, lists rise in, menus and popups grow from their buttons, toasts slide up, and buttons respond to presses. Everything respects the system "reduce motion" setting.
 - To start over, clear this site's data in the browser.
 
@@ -36,7 +37,6 @@ assets/photos         photos exported from Figma; assets/photos/recipes/ holds i
 - Icons are [Lucide](https://lucide.dev) (inlined SVG), a close match for the icons in the design.
 - Most built-in recipes use simple illustrations (`assets/photos/recipes/`) instead of photos. Drop real photos in with the same names, or change `photos` in `js/recipes-data.js`.
 - Photos were exported at 1x, so they look a little soft on high-density screens. Replace the files in `assets/photos/` with full-size originals from Figma (same file names) for crisp images.
-- The prototype is guest-only: "Sign in" shows the message from the design.
 - Comments on announcements show "Under development!" (out of scope). The Event Registration confirmation screen was not in the frames we read, so it follows the membership confirmation.
 - The on-screen keyboard frames were not rebuilt (real devices bring their own keyboard).
 - "Club Member Screens" and "Club Executive Screens" pages were empty in Figma and are not included.
