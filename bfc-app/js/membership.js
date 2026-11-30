@@ -179,9 +179,14 @@
   const val = (id) => $(id).value.trim();
   let step = 1;
   let method = '';
-  /* Membership always has a payment step; event registration does too for non-members (CA$5.00). */
+  /* Membership and event registration always have a payment step. For a free event (free for everyone,
+     or free for members while non-members pay) the step says so and asks for nothing. */
   const price = flow === 'membership' ? 15 : ev ? Number(member ? ev.memberFee : ev.fee) || 0 : 0;
-  const paid = flow === 'membership' || (flow === 'event' && price > 0);
+  const twoStep = flow === 'membership' || flow === 'event';
+  const paid = twoStep && price > 0;
+  const free = flow === 'event' && !paid;
+  const guestFee = ev ? Number(ev.fee) || 0 : 0;
+  const memberPerk = free && !!member && guestFee > 0; /* free only because they're a member */
   const FEE = BFC.money(price);
   if (ev) {
     $$('[data-ev-title]', form).forEach((e) => { e.textContent = ev.title; });
@@ -190,9 +195,31 @@
     $$('[data-ev-fee]', form).forEach((e) => { e.textContent = FEE; });
     $$('[data-ev-fee-label]', form).forEach((e) => { e.textContent = `${ev.title} · ${member ? 'member' : 'non-member'} fee`; });
     const feeNote = $('[data-ev-fee-note]', form);
-    if (feeNote) feeNote.innerHTML = member
-      ? `This event has a <strong>${FEE}</strong> fee for club members.`
+    if (feeNote) feeNote.innerHTML = memberPerk ? `This event is <strong>free for club members</strong>. Non-members pay ${BFC.money(guestFee)}.`
+      : free ? 'This event is <strong>free for everyone</strong>.'
+      : member ? `This event has a <strong>${FEE}</strong> fee for club members.`
       : `Non-members pay a <strong>${FEE}</strong> event fee. ${Number(ev.memberFee) ? `Club members pay ${BFC.money(ev.memberFee)}.` : 'Club members register for free.'}`;
+    /* Free: the payment step shows the price breakdown instead of asking for a card. */
+    if (free) {
+      const step2 = $('[data-step="2"]', form);
+      $('.chip-group', step2).hidden = true;
+      $('#card-fields', step2).hidden = true;
+      const n = document.createElement('p');
+      n.className = 'note note--saved note--free';
+      n.id = 'free-note';
+      n.innerHTML = `${BFC.icon('circle-check')}<span>${memberPerk
+        ? `<strong>Free for you as a club member.</strong> Non-members pay ${BFC.money(guestFee)} for this event. No payment needed.`
+        : '<strong>This event is free for everyone.</strong> No payment needed.'}</span>`;
+      $('.form', step2).prepend(n);
+      const esc = BFC.esc;
+      $('.summary-box', step2).innerHTML = `<div class="summary-box__head"><span>Registration summary</span><span>Pricing</span></div>
+        ${memberPerk
+          ? `<div class="summary-box__row"><span>${esc(ev.title)} · non-member fee</span><span>${BFC.money(guestFee)}</span></div>
+             <div class="summary-box__row summary-box__row--discount"><span>Club member discount</span><span>−${BFC.money(guestFee)}</span></div>`
+          : `<div class="summary-box__row"><span>${esc(ev.title)} · event fee</span><span>Free</span></div>`}
+        <hr>
+        <div class="summary-box__total"><span>Total</span><span>Free</span></div>`;
+    }
     if (ev.created) document.title = 'Register: ' + ev.title + ' · Baking for a Cause';
   }
 
@@ -330,7 +357,7 @@
       }
       if (flow === 'apply') need($('#f-avail'), $('#f-avail').value.trim(), 'Enter your weekly availability.');
     }
-    if (step === 2) {
+    if (step === 2 && !free) {
       need($('.chip-group', form), method, 'Choose a payment method.');
       if (method === 'card') {
         const digits = num.value.replace(/\s/g, '');
@@ -349,13 +376,13 @@
   function goto(n) {
     step = n;
     panels.forEach((p) => { p.hidden = p.dataset.step !== String(n); });
-    if (paid) {
+    if (twoStep) {
       const details = flow === 'membership' ? 'Member details' : 'Registration details';
       $('#step-label').textContent = n === 1 ? `Step 1 of 2 · ${details}` : 'Step 2 of 2 · Payment';
       $('#progress-bar').style.width = n === 1 ? '51.75%' : '100%';
       $('#progress-bar').parentElement.setAttribute('aria-valuenow', String(n));
-      $('#nav-next').textContent = n === 1 ? 'Next: Payment' : 'Your card is only charged once you pay.';
-      $('#btn-next span').textContent = n === 1 ? 'Continue' : 'Pay ' + FEE;
+      $('#nav-next').textContent = n === 1 ? 'Next: Payment' : free ? 'Nothing to pay for this event.' : 'Your card is only charged once you pay.';
+      $('#btn-next span').textContent = n === 1 ? 'Continue' : free ? 'Register for free' : 'Pay ' + FEE;
     }
     clearErr();
     body.scrollTop = 0;
@@ -371,7 +398,7 @@
       if (guestNote) guestNote.hidden = true;
     }
     const payEl = $('#s-pay');
-    if (payEl) payEl.textContent = paid ? (method === 'apple' ? 'Apple Pay' : 'Card ending in ' + num.value.replace(/\s/g, '').slice(-4)) : 'Free for club members';
+    if (payEl) payEl.textContent = paid ? (method === 'apple' ? 'Apple Pay' : 'Card ending in ' + num.value.replace(/\s/g, '').slice(-4)) : memberPerk ? 'Free for club members' : 'Free event';
     const amountRow = $('#s-amount-row');
     if (amountRow) amountRow.hidden = !paid;
     $('#s-first').textContent = firstName(name);
@@ -396,18 +423,11 @@
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!validate()) return;
-    if (paid && step === 1) return goto(2);
+    if (twoStep && step === 1) return goto(2);
     finish();
   });
-  /* Event registration: members skip payment, so it is a single "Register" step. */
-  if (flow === 'event') {
-    if (paid) { $('#fee-note').hidden = false; goto(1); }
-    else {
-      $('#nav-next').hidden = true;
-      $('#btn-back').hidden = true;
-      $('#form-nav').classList.add('form-nav--single');
-    }
-  }
+  /* Event registration: details, then payment (which just confirms "free" when there's nothing to pay). */
+  if (flow === 'event') { $('#fee-note').hidden = false; goto(1); }
   const back = $('#btn-back');
   if (back) back.addEventListener('click', () => { if (step === 1) { const exit = $('.exit-action'); location.href = exit ? exit.href : 'registration.html'; } else goto(step - 1); });
 })();

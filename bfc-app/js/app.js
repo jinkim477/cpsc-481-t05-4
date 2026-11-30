@@ -51,15 +51,19 @@
       if (key in tabStore) { delete tabStore[key]; writeTab(); }
     },
   };
-  /* Personal state. A signed-in member keeps their own copy (stored under "<key>@<email>"), so it
-     follows their account rather than whoever else uses this device. Guests and the executive use the
-     plain key. Shared content (recipes, questions, posts, …) is not personal. */
+  /* Personal state. A signed-in member keeps their own copy (stored under "<key>@<email>") and the
+     executive account its own ("<key>@exec"), so it follows the account rather than whoever else uses
+     this device. Guests use the plain key. Shared content (recipes, questions, posts, …) is not personal. */
   const PERSONAL = ['bfc.savedRecipes', 'bfc.signups', 'bfc.likes', 'bfc.thumbs', 'bfc.notices', 'bfc.noticesRead'];
+  let unscopedDepth = 0;
   function scoped(key) {
-    if (PERSONAL.indexOf(key) < 0) return key;
+    if (unscopedDepth || PERSONAL.indexOf(key) < 0) return key;
     const s = BFC.db.get('bfc.session', null);
+    if (s && s.role === 'exec') return key + '@exec';
     return s && s.role === 'member' && s.email ? key + '@' + s.email : key;
   }
+  /* Run fn with plain keys (to read or fix another account's or the guest's personal state). */
+  BFC.db.raw = (fn) => { unscopedDepth++; try { return fn(); } finally { unscopedDepth--; } };
   const db = BFC.db;
   if (!db.get('bfc.firstVisit')) db.set('bfc.firstVisit', Date.now());
 
@@ -106,8 +110,9 @@
     if (acc && acc.password && acc.password === pw) { db.set('bfc.session', { role: 'member', email: acc.email, at: Date.now() }); return 'member'; }
     return false;
   };
-  /* Join the club: create the account and sign in. What the guest saved, registered for and posted on
-     this device moves to the new account (that's the "sign up to keep it" promise). */
+  /* Join the club: create the account and sign in. What the guest saved and registered for on this
+     device moves to the new account (that's the "sign up to keep it" promise). Recipes, questions,
+     answers and replies stay credited to whoever posted them: a guest's posts stay "By Guest". */
   BFC.signUp = (acc) => {
     acc = Object.assign({}, acc, { email: norm(acc.email) });
     const carry = PERSONAL.map((k) => [k, db.get(k, null)]);
@@ -115,19 +120,41 @@
     BFC.accounts.save(acc);
     db.set('bfc.session', { role: 'member', email: acc.email, at: Date.now() });
     carry.forEach(([k, v]) => { if (v != null) db.set(k, v); });
-    const key = BFC.ownerKey();
-    const adopt = (x) => { if (!x || (x.owner || 'visitor') !== 'visitor') return false; x.owner = key; return true; };
-    const recipes = db.get('bfc.recipes', []);
-    if (Array.isArray(recipes)) { recipes.forEach((r) => { if (adopt(r)) r.authorName = acc.name; }); db.set('bfc.recipes', recipes); }
-    const questions = db.get('bfc.questions', []);
-    if (Array.isArray(questions)) { questions.forEach(adopt); db.set('bfc.questions', questions); }
-    ['bfc.answers', 'bfc.replies'].forEach((k) => {
-      const o = db.get(k, {});
-      Object.keys(o).forEach((pid) => (o[pid] || []).forEach((x) => { if (adopt(x) && x.author === 'You') x.author = acc.name; }));
-      db.set(k, o);
-    });
   };
   BFC.signOut = () => db.remove('bfc.session');
+  /* Repair data from earlier versions where the executive shared the guest's notifications (and so
+     guests, and members who joined from that guest, saw "Signed in as club executive" and "Event posted"). */
+  db.raw(() => {
+    const execOnly = (n) => !!n && (n.title === 'Signed in as club executive' || /^(Event|Update) posted: /.test(n.title || ''));
+    ['bfc.notices'].concat(BFC.accounts.all().map((a) => 'bfc.notices@' + a.email)).forEach((k) => {
+      const l = db.get(k, []);
+      if (Array.isArray(l) && l.some(execOnly)) db.set(k, l.filter((n) => !execOnly(n)));
+    });
+  });
+  /* Repair data from an earlier version that moved a guest's posts to the account they then created.
+     Anything dated before an account existed can't have been posted by it, so it goes back to the guest. */
+  (function repairGuestPosts() {
+    const joined = {};
+    BFC.accounts.all().forEach((a) => { if (a.joinedAt) joined['member:' + a.email] = a.joinedAt; });
+    if (!Object.keys(joined).length) return;
+    const wasGuests = (x, at) => !!x && !!joined[x.owner] && !!at && at < joined[x.owner];
+    const recipes = db.get('bfc.recipes', []);
+    if (Array.isArray(recipes) && recipes.some((r) => wasGuests(r, r.createdAt))) {
+      recipes.forEach((r) => { if (wasGuests(r, r.createdAt)) { r.owner = 'visitor'; r.authorName = 'Guest'; } });
+      db.set('bfc.recipes', recipes);
+    }
+    const questions = db.get('bfc.questions', []);
+    if (Array.isArray(questions) && questions.some((q) => wasGuests(q, q.at))) {
+      questions.forEach((q) => { if (wasGuests(q, q.at)) q.owner = 'visitor'; });
+      db.set('bfc.questions', questions);
+    }
+    ['bfc.answers', 'bfc.replies'].forEach((k) => {
+      const o = db.get(k, {});
+      let changed = false;
+      Object.keys(o).forEach((pid) => (o[pid] || []).forEach((x) => { if (wasGuests(x, x.at)) { x.owner = 'visitor'; x.author = 'You'; changed = true; } }));
+      if (changed) db.set(k, o);
+    });
+  })();
   /* A message to show as a toast on the next page that loads. */
   BFC.flash = (message) => db.set('bfc.flash', message);
 

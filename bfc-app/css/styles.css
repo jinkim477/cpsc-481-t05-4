@@ -1099,3 +1099,7 @@ html.is-leaving .screen-body, html.is-leaving .login { opacity: 0; transform: tr
 .field-error a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .field-error:not([hidden]) { animation: bfc-slide-down 0.18s ease-out; }
 @media (prefers-reduced-motion: reduce) { .field-error { animation: none !important; } }
+
+/* Free events: the payment step shows the price instead of a card form */
+.note--free strong { font-weight: 700; }
+.summary-box__row--discount span:last-child { color: var(--color-accent); font-weight: 600; }
