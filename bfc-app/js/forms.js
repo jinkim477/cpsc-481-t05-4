@@ -124,10 +124,12 @@
       if (builtin && !BFC.catalog[id]) { notFound('Recipe deleted', 'A club executive removed this recipe.'); return; }
       const d = builtin || (id ? BFC.recipes.get(id) : BFC.recipes.all()[0]);
       if (!d) { notFound('Recipe not found', 'This recipe was deleted or isn’t on this device.'); return; }
-      const mine = !builtin;
+      const mine = !builtin && BFC.isMine(d);
       document.title = d.title + ' · Baking for a Cause';
       if (actions) { actions.hidden = false; actions.dataset.recipeId = d.id; BFC.syncReactions(actions); }
-      const by = mine ? `Shared by you · ${esc(BFC.timeAgo(d.updatedAt || d.createdAt))}` : `By ${esc(d.author || 'BfC Kitchen Team')} · Baking for a Cause`;
+      const by = mine ? `Shared by you · ${esc(BFC.timeAgo(d.updatedAt || d.createdAt))}`
+        : builtin ? `By ${esc(d.author || 'BfC Kitchen Team')} · Baking for a Cause`
+        : `By ${esc(d.authorName || 'Guest')} · ${esc(BFC.timeAgo(d.updatedAt || d.createdAt))}`;
       view.innerHTML = `<h1 class="page-title page-title--sm">${esc(d.title)}</h1>
         <p class="recipe-byline">${by}</p>
         ${mine ? `<div class="thread__actions"><a class="btn-soft" href="share-recipe.html?edit=${encodeURIComponent(d.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete-recipe>${ICON('trash-2')}Delete</button></div>`
@@ -150,6 +152,18 @@
     const empty = $('[data-filter-empty]', list);
     const cardFor = (r) => {
       const card = BFC.recipeCard(BFC.userRecipeData(r));
+      if (!BFC.isMine(r)) {
+        /* Someone else's recipe on this device: executives can still delete it. */
+        if (BFC.isExec()) {
+          const row = adminRow();
+          $('.recipe-card__body', card).appendChild(row);
+          $('[data-admin-delete]', row).addEventListener('click', () => deleteRecipe(r.id, {
+            onDeleted: () => BFC.removeAnimated(card, BFC.refilter),
+            onRestored: renderMine,
+          }));
+        }
+        return card;
+      }
       const owner = document.createElement('div');
       owner.className = 'thread__actions';
       owner.innerHTML = `<a class="btn-soft" href="share-recipe.html?edit=${encodeURIComponent(r.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete-recipe>${ICON('trash-2')}Delete</button>`;
@@ -227,7 +241,7 @@
   let jumpedFromPreview = false;
   const photos = [];
   const editId = new URLSearchParams(location.search).get('edit');
-  const editing = editId ? BFC.recipes.get(editId) : null;
+  const editing = editId && BFC.isMine(BFC.recipes.get(editId)) ? BFC.recipes.get(editId) : null;
 
   const val = (id) => $(id).value.trim();
   const group = (name) => $$(`.chip[data-group="${name}"][aria-pressed="true"]`, form).map((c) => c.textContent.trim());
@@ -299,7 +313,7 @@
   function finish() {
     const d = collect();
     const now = Date.now();
-    const recipe = Object.assign({}, editing || {}, d, editing ? { updatedAt: now } : { id: BFC.uid('r'), createdAt: now });
+    const recipe = Object.assign({}, editing || {}, d, editing ? { updatedAt: now } : { id: BFC.uid('r'), createdAt: now, owner: BFC.ownerKey(), authorName: BFC.authorName() });
     const res = BFC.recipes.save(recipe);
     if (!res.ok) { showError('This device is out of storage space, so the recipe couldn’t be saved. Remove some photos and try again.'); return; }
     if (res.droppedPhotos) { d.photos = []; BFC.toast('Your photos were too large to keep on this device, so the recipe was saved without them.', { duration: 7000 }); }

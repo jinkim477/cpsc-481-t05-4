@@ -144,15 +144,17 @@
       a.dataset.questionId = q.id;
       a.dataset.likeId = 'thread-' + q.id;
       const count = myActivity(q.id, []);
+      const mine = BFC.isMine(q);
       Object.assign(a.dataset, { at: String(q.at || 0), likes: '0', comments: String(count), answered: q.answered ? 'yes' : 'no' });
       a.innerHTML = `
-        <div class="thread__author"><span class="avatar">${esc(q.anonymous ? 'A' : initials(q.name))}</span><span class="thread__name">${esc(q.anonymous ? 'Anonymous' : q.name)}</span><span class="thread__time">· ${esc(BFC.timeAgo(q.at))}</span><span class="thread__mine">YOUR QUESTION</span></div>
+        <div class="thread__author"><span class="avatar">${esc(q.anonymous ? 'A' : initials(q.name))}</span><span class="thread__name">${esc(q.anonymous ? 'Anonymous' : q.name)}</span><span class="thread__time">· ${esc(BFC.timeAgo(q.at))}</span>${mine ? '<span class="thread__mine">YOUR QUESTION</span>' : ''}</div>
         <h2 class="thread__title">${esc(q.title)}</h2>
         <div class="thread__meta">${q.answered ? '<span class="thread__answered">ANSWERED</span>' : ''}<span>${ICON('message-circle')}${count}</span><span>${ICON('heart')}<span data-like-count>0</span></span></div>
         <div class="thread__cta"><a class="btn btn--cta" href="forum-discussion.html?q=${encodeURIComponent(q.id)}">View discussion ${ICON('arrow-right')}</a><button class="icon-btn" type="button" aria-label="Like this discussion" aria-pressed="false" data-like>${ICON('heart')}</button></div>
-        <div class="thread__actions"><a class="btn-soft" href="ask-question.html?edit=${encodeURIComponent(q.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete>${ICON('trash-2')}Delete</button></div>`;
+        ${mine ? `<div class="thread__actions"><a class="btn-soft" href="ask-question.html?edit=${encodeURIComponent(q.id)}">${ICON('pencil')}Edit</a><button class="btn-soft btn-soft--danger" type="button" data-delete>${ICON('trash-2')}Delete</button></div>`
+    : exec ? `<div class="thread__actions admin-actions"><button class="btn-soft btn-soft--danger" type="button" data-delete>${ICON('trash-2')}Delete</button></div>` : ''}`;
       BFC.syncReactions(a);
-      $('[data-delete]', a).addEventListener('click', () => deleteQuestion(q, {
+      if ($('[data-delete]', a)) $('[data-delete]', a).addEventListener('click', () => deleteQuestion(q, {
         onDeleted: () => BFC.removeAnimated(a, BFC.refilter),
         onRestored: render,
       }));
@@ -174,7 +176,7 @@
     const tid = params.get('t') || (qid ? null : 'swap');
     const userQ = qid ? questions.get(qid) : null;
     const thread = userQ
-      ? { id: userQ.id, author: userQ.anonymous ? 'Anonymous' : userQ.name, anon: userQ.anonymous, time: BFC.timeAgo(userQ.at), title: userQ.title, body: userQ.details, answers: [], mine: true }
+      ? { id: userQ.id, author: userQ.anonymous ? 'Anonymous' : userQ.name, anon: userQ.anonymous, time: BFC.timeAgo(userQ.at), title: userQ.title, body: userQ.details, answers: [], user: true, mine: BFC.isMine(userQ) }
       : THREADS[tid] && !BFC.removed.has('thread:' + tid) ? Object.assign({ id: tid }, THREADS[tid]) : null;
     const gone = (title, text) => {
       disc.innerHTML = `<div class="empty-block"><h1 class="discussion__title">${esc(title)}</h1>
@@ -217,13 +219,14 @@
       $('#d-body').after(owner);
       const drawOwner = () => {
         const q = thread.mine ? questions.get(thread.id) : null;
-        const answered = q ? !!q.answered : !!thread.answered;
+        const uq = thread.user ? questions.get(thread.id) : null;
+        const answered = uq ? !!uq.answered : !!thread.answered;
         owner.innerHTML = (answered ? `<p class="answered-flag">${ICON('circle-check')}Marked as answered</p>` : '')
           + (q ? `<div class="thread__actions">
               <button class="btn-soft${answered ? ' is-on' : ''}" type="button" data-answered aria-pressed="${answered}">${ICON(answered ? 'undo-2' : 'check-check')}${answered ? 'Mark as unanswered' : 'Mark as answered'}</button>
               <a class="btn-soft btn-soft--icon" href="ask-question.html?edit=${encodeURIComponent(q.id)}" aria-label="Edit question">${ICON('pencil')}</a>
               <button class="btn-soft btn-soft--danger btn-soft--icon" type="button" data-delete-question aria-label="Delete question">${ICON('trash-2')}</button>
-            </div>` : exec ? `<div class="thread__actions admin-actions"><button class="btn-soft btn-soft--danger" type="button" data-delete-thread>${ICON('trash-2')}Delete discussion</button></div>` : '');
+            </div>` : exec ? `<div class="thread__actions admin-actions"><button class="btn-soft btn-soft--danger" type="button" ${thread.user ? 'data-delete-question' : 'data-delete-thread'}>${ICON('trash-2')}Delete discussion</button></div>` : '');
       };
       drawOwner();
       owner.addEventListener('click', (e) => {
@@ -262,14 +265,17 @@
         };
         return `<span class="votes" data-vote-id="${esc(item.id)}">${btn('up')}${btn('down')}</span>`;
       };
+      const canDelete = (x) => BFC.isMine(x) || exec;
       const replyHtml = (r) => `<div class="reply" data-reply-id="${esc(r.id)}"><span class="reply__icon">${ICON('corner-down-right')}</span><div class="reply__body"><div class="thread__author"><span class="avatar">${esc(initials(r.author))}</span><span class="thread__name">${esc(r.author)}</span><span class="thread__time">· ${esc(BFC.timeAgo(r.at))}</span></div><p class="answer__text">${esc(r.text)}</p>
-        <div class="answer__reactions answer__reactions--reply"><button class="answer__delete" type="button" data-delete-reply>${ICON('trash-2')}Delete</button>${votesHtml(r, 'reply')}</div></div></div>`;
-      const answerHtml = (a, mine) => {
+        <div class="answer__reactions answer__reactions--reply">${canDelete(r) ? `<button class="answer__delete" type="button" data-delete-reply>${ICON('trash-2')}Delete</button>` : ''}${votesHtml(r, 'reply')}</div></div></div>`;
+      /* stored: posted on this device (vs. the built-in club answers); mine: posted by whoever is signed in now */
+      const answerHtml = (a, stored) => {
+        const mine = stored && BFC.isMine(a);
         const first = a.author.split(' ')[0];
         return `<div class="answer-block" data-answer-id="${esc(a.id)}">
           <article class="answer${a.accepted ? ' answer--accepted' : ''}">
-            <div class="thread__author"><span class="avatar${a.sage ? ' avatar--sage' : ''}">${esc(mine ? initials(a.author === 'You' ? 'Y' : a.author) : initials(a.author))}</span><span class="thread__name">${esc(a.author)}</span><span class="thread__time">· ${esc(mine ? BFC.timeAgo(a.at) : a.time)}</span>${a.accepted ? '<span class="thread__answered">ACCEPTED ANSWER</span>' : ''}</div>
-            <p class="answer__text"${mine ? ' style="color:var(--color-ink)"' : ''}>${esc(a.text)}</p>
+            <div class="thread__author"><span class="avatar${a.sage ? ' avatar--sage' : ''}">${esc(initials(a.author === 'You' ? 'Y' : a.author))}</span><span class="thread__name">${esc(a.author)}</span><span class="thread__time">· ${esc(stored ? BFC.timeAgo(a.at) : a.time)}</span>${a.accepted ? '<span class="thread__answered">ACCEPTED ANSWER</span>' : ''}</div>
+            <p class="answer__text"${stored ? ' style="color:var(--color-ink)"' : ''}>${esc(a.text)}</p>
             <div class="answer__reactions">${mine || exec ? `<button class="answer__delete" type="button" data-delete-answer>${ICON('trash-2')}Delete</button>` : ''}${votesHtml(a, 'answer')}</div>
           </article>
           <div class="replies">${replies.of(a.id).map(replyHtml).join('')}</div>
@@ -294,7 +300,7 @@
         const v = text.value.trim();
         if (!v) { text.closest('.input').classList.add('is-invalid'); text.focus(); return; }
         text.closest('.input').classList.remove('is-invalid');
-        answers.add(thread.id, { id: BFC.uid('a'), author: me(), text: v, at: Date.now() });
+        answers.add(thread.id, { id: BFC.uid('a'), author: me(), owner: BFC.ownerKey(), text: v, at: Date.now() });
         text.value = '';
         render();
         disc.dispatchEvent(new Event('bfc:forum-change'));
@@ -313,7 +319,7 @@
         const v = input.value.trim();
         if (!v) { input.focus(); return; }
         const block = f.closest('[data-answer-id]');
-        const r = { id: BFC.uid('re'), author: me(), text: v, at: Date.now() };
+        const r = { id: BFC.uid('re'), author: me(), owner: BFC.ownerKey(), text: v, at: Date.now() };
         replies.add(block.dataset.answerId, r);
         $('.replies', block).insertAdjacentHTML('beforeend', replyHtml(r));
         input.value = '';
@@ -376,7 +382,7 @@
   if (ask) {
     const err = $('#ask-error');
     const name = $('#q-name'), anon = $('#q-anon'), title = $('#q-title'), details = $('#q-details');
-    const editing = params.get('edit') ? questions.get(params.get('edit')) : null;
+    const editing = params.get('edit') && BFC.isMine(questions.get(params.get('edit'))) ? questions.get(params.get('edit')) : null;
     const member = BFC.member();
     if (editing) {
       name.value = editing.name || ''; anon.checked = !!editing.anonymous; name.disabled = anon.checked;
@@ -394,7 +400,7 @@
       checks.forEach(([el, ok]) => mark(el, !ok));
       const bad = checks.find(([, ok]) => !ok);
       if (bad) { err.hidden = false; bad[0].focus(); return; }
-      const q = Object.assign({}, editing || { id: BFC.uid('q'), at: Date.now() },
+      const q = Object.assign({}, editing || { id: BFC.uid('q'), at: Date.now(), owner: BFC.ownerKey() },
         { name: name.value.trim(), anonymous: anon.checked, title: title.value.trim(), details: details.value.trim() });
       if (editing) q.editedAt = Date.now();
       questions.save(q);
