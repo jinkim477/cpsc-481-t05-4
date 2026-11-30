@@ -112,8 +112,8 @@
     activity.innerHTML = `<p class="field-label">Your activity</p>
       <div class="activity-rows">
         ${row('bookmark', 'Saved recipes', savedCount, 'saved-recipes.html')}
-        ${row('book', 'Recipes shared', BFC.recipes.all().length, 'recipes.html')}
-        ${row('message-circle', 'Questions asked', BFC.db.get('bfc.questions', []).length, 'forums.html')}
+        ${row('book', 'Recipes shared', BFC.recipes.all().filter(BFC.isMine).length, 'recipes.html')}
+        ${row('message-circle', 'Questions asked', BFC.db.get('bfc.questions', []).filter(BFC.isMine).length, 'forums.html')}
       </div>
       ${events ? `<p class="field-label">Events &amp; applications</p><ul class="activity-list">${events}</ul>` : ''}
       ${BFC.isGuest() ? `<p class="note note--guest"><span>You’re browsing as a guest, so all of this is stored on this device only. <a href="membership.html?from=profile">Sign up or log in</a> to keep it.</span></p>` : ''}`;

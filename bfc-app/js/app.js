@@ -59,6 +59,11 @@
   BFC.isExec = () => { const s = db.get('bfc.session', null); return !!(s && s.role === 'exec'); };
   BFC.member = () => (BFC.isExec() ? { name: EXEC.name, email: EXEC.email, exec: true } : db.get('bfc.member', null));
   BFC.isGuest = () => !BFC.member();
+  /* Who made a piece of user content on this device: the signed-in executive, or the visitor (guest or
+     member). Content saved before owners were recorded belongs to the visitor. */
+  BFC.ownerKey = () => (BFC.isExec() ? 'exec' : 'visitor');
+  BFC.isMine = (x) => !!x && (x.owner || 'visitor') === BFC.ownerKey();
+  BFC.authorName = () => { const m = BFC.member(); return m ? m.name : 'Guest'; };
   /* true when the email and password match the club executive account (email is not case-sensitive). */
   BFC.signIn = (email, password) => {
     if (String(email || '').trim().toLowerCase() !== EXEC.email || String(password || '') !== EXEC.password) return false;
@@ -334,7 +339,8 @@
     minutes: BFC.recipeMinutes(r.time),
     dish: dishKey(r.dish),
     diet: BFC.dietKeys(r.diet),
-    mine: true,
+    mine: BFC.isMine(r),
+    author: BFC.isMine(r) ? undefined : r.authorName || 'Guest',
   });
   /* Card data for any recipe id (built-in or the visitor's own). */
   BFC.recipeData = (id) => {
