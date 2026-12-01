@@ -13,6 +13,38 @@
   const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const TYPE = { event: 'EVENT', update: 'UPDATE' };
   const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const STEPS = { event: ['basics', 'details', 'photos', 'caption', 'review'], update: ['basics', 'photos', 'caption', 'review'] };
+  const LABELS = { basics: 'Basics', details: 'Event details', photos: 'Photos', caption: 'Caption & sharing', review: 'Review' };
+
+  /* ---- Drafts: unfinished posts the executive saved to finish later ----------------------------------
+     { id, type, step, createdAt, savedAt, title, tags, photos, caption, instagram,
+       date, start, end, endTouched, location, priceMember, priceGuest }  (prices kept as typed) */
+  const drafts = BFC.drafts = {
+    all() { const a = db.get('bfc.drafts', []); return Array.isArray(a) ? a : []; },
+    get(id) { return this.all().find((d) => d.id === id) || null; },
+    /* Newest first. Returns { ok, droppedPhotos } like BFC.posts.save. */
+    save(d) {
+      const list = [d].concat(this.all().filter((x) => x.id !== d.id));
+      if (db.set('bfc.drafts', list)) return { ok: true, droppedPhotos: false };
+      d.photos = [];
+      return { ok: db.set('bfc.drafts', list), droppedPhotos: true };
+    },
+    remove(id) {
+      const list = this.all();
+      const index = list.findIndex((d) => d.id === id);
+      if (index < 0) return null;
+      const [draft] = list.splice(index, 1);
+      db.set('bfc.drafts', list);
+      return { draft, index };
+    },
+    restore({ draft, index }) {
+      const list = this.all().filter((d) => d.id !== draft.id);
+      list.splice(Math.min(index, list.length), 0, draft);
+      db.set('bfc.drafts', list);
+    },
+  };
+  const draftName = (d) => d.title || (d.type === 'event' ? 'Untitled event' : 'Untitled update');
+  const draftStep = (d) => { const s = STEPS[d.type] || STEPS.event; const i = Math.max(0, s.indexOf(d.step)); return `Step ${i + 1} of ${s.length} · ${LABELS[s[i]]}`; };
 
   /* ---- Header badge + Executive menu ---------------------------------------------------------- */
   if (exec) {
@@ -21,8 +53,10 @@
     if (menu) {
       $('.fab-menu__title', menu).textContent = 'Executive Menu';
       const from = BFC.pages[BFC.here] ? '?from=' + BFC.here : '';
+      const n = drafts.all().length;
       $('.fab-menu__options', menu).insertAdjacentHTML('beforeend',
-        `<a class="fab-menu__option" href="create-post.html${from}"><span class="fab-menu__emblem">${ICON('pen-line')}</span>Create post</a>`);
+        `<a class="fab-menu__option" href="create-post.html${from}"><span class="fab-menu__emblem">${ICON('pen-line')}</span>Create post</a>`
+        + `<a class="fab-menu__option" href="announcements.html#drafts" data-drafts-link><span class="fab-menu__emblem">${ICON('file-pen')}</span>Drafts${n ? ` <span class="count-badge">${n}</span>` : ''}</a>`);
     }
   }
 
@@ -151,6 +185,55 @@
       BFC.refilter();
     }
     build();
+
+    /* Drafts: only the executive sees them, above the posts. */
+    if (exec) {
+      const box = document.createElement('section');
+      box.className = 'card drafts-card';
+      box.id = 'drafts';
+      box.setAttribute('aria-label', 'Your drafts');
+      $('#type-filter').before(box);
+      const draftRow = (d) => `<li class="draft-row" data-draft-id="${esc(d.id)}">
+          <span class="draft-row__thumb">${d.photos && d.photos[0] ? `<img src="${esc(d.photos[0])}" alt="">` : ICON(d.type === 'event' ? 'calendar' : 'megaphone')}</span>
+          <span class="draft-row__body">
+            <span class="draft-row__kicker">${TYPE[d.type]} · DRAFT</span>
+            <span class="draft-row__title">${esc(draftName(d))}</span>
+            <span class="draft-row__meta">Saved ${esc(BFC.timeAgo(d.savedAt))} · ${esc(draftStep(d))}</span>
+          </span>
+          <span class="draft-row__actions">
+            <a class="btn-soft" href="create-post.html?draft=${encodeURIComponent(d.id)}&from=announcements">${ICON('pencil')}Continue</a>
+            <button class="btn-soft btn-soft--danger btn-soft--icon" type="button" data-delete-draft aria-label="Delete draft ${esc(draftName(d))}">${ICON('trash-2')}</button>
+          </span>
+        </li>`;
+      const drawDrafts = () => {
+        const list = drafts.all();
+        box.hidden = !list.length;
+        box.innerHTML = `<div class="drafts-card__head"><p class="field-label">${ICON('file-pen')}Drafts</p><span class="drafts-card__count">${list.length} saved · only you can see these</span></div>
+          <ul class="draft-list">${list.map(draftRow).join('')}</ul>`;
+        $$('[data-drafts-link] .count-badge').forEach((b) => { b.textContent = String(list.length); b.hidden = !list.length; });
+      };
+      drawDrafts();
+      box.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-delete-draft]');
+        if (!del) return;
+        const row = del.closest('[data-draft-id]');
+        const d = drafts.get(row.dataset.draftId);
+        if (!d) return;
+        BFC.confirmDelete({
+          noun: 'draft', name: draftName(d), text: 'will be deleted. It was never posted, so nothing else changes.',
+          onDelete: () => { const r = drafts.remove(d.id); BFC.removeAnimated(row, drawDrafts); return r; },
+          onUndo: (r) => { if (r) { drafts.restore(r); drawDrafts(); BFC.toast('Draft restored.'); } },
+        });
+      });
+      if (location.hash === '#drafts' && !box.hidden) setTimeout(() => box.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }), 60);
+      /* Already on Announcements: the menu's Drafts link just scrolls. */
+      $$('[data-drafts-link]').forEach((a) => a.addEventListener('click', (e) => {
+        if (box.hidden) return;
+        e.preventDefault();
+        const fab = $('[data-toggle="fab-menu"], .fab'); if (fab && fab.getAttribute('aria-expanded') === 'true') fab.click();
+        box.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      }));
+    }
     /* Tap a post's photo (or the photo count) to see its photos full screen. */
     postsEl.addEventListener('click', (e) => {
       const hit = e.target.closest('[data-post-photos], .post__media img');
@@ -225,8 +308,6 @@
     return;
   }
 
-  const STEPS = { event: ['basics', 'details', 'photos', 'caption', 'review'], update: ['basics', 'photos', 'caption', 'review'] };
-  const LABELS = { basics: 'Basics', details: 'Event details', photos: 'Photos', caption: 'Caption & sharing', review: 'Review' };
   const panels = $$('[data-step]', form);
   const errNote = $('#step-error');
   const btnBack = $('#btn-back');
@@ -247,7 +328,20 @@
     });
     return d;
   }
-  const dirty = () => !published && !!(val('#p-title') || val('#p-caption') || photos.length || tags().length || val('#p-location') || $('#p-date').value);
+  /* Everything on the form, as typed (what a draft keeps). */
+  function snapshot() {
+    return {
+      type, title: val('#p-title'), tags: tags(), photos: photos.slice(), caption: val('#p-caption'), instagram: $('#p-instagram').checked,
+      date: $('#p-date').value, start: $('#p-start').value, end: $('#p-end').value, endTouched: !!$('#p-end').dataset.touched,
+      location: val('#p-location'), priceMember: $('#p-price-member').value, priceGuest: $('#p-price-guest').value,
+    };
+  }
+  const hasContent = () => !!(val('#p-title') || val('#p-caption') || photos.length || tags().length || val('#p-location') || $('#p-date').value);
+  /* Draft being edited (create-post.html?draft=<id>) and what the form looked like when it was opened. */
+  let draft = null;
+  let baseline = '';
+  const changed = () => JSON.stringify(snapshot()) !== baseline;
+  const dirty = () => !published && (draft ? changed() : hasContent());
 
   const showErr = (msg) => { $('span', errNote).textContent = msg; errNote.hidden = true; void errNote.offsetWidth; errNote.hidden = false; };
   const clearErr = () => { errNote.hidden = true; $$('.is-invalid', form).forEach((e) => e.classList.remove('is-invalid')); };
@@ -298,6 +392,7 @@
     nav.classList.toggle('form-nav--first', i === 0);
     btnBack.innerHTML = review ? 'Cancel' : `${ICON('arrow-left')}Back`;
     btnNext.innerHTML = step === 'caption' ? `${ICON('eye')}<span>Preview</span>` : review ? `${ICON('arrow-right')}<span>Post</span>` : `${ICON('arrow-right')}<span>Continue</span>`;
+    $('#save-draft').hidden = false;
     $('#appear-note').textContent = type === 'event' ? 'Your post will appear in Announcements and under Club Events on the Registration page.' : 'Your post will appear in Announcements.';
     if (review) renderPreview();
     clearErr();
@@ -313,13 +408,30 @@
       : `${ICON('smartphone')}<span><strong>App only</strong><br>Your post will be shared in the BfC app. Nothing has been shared yet.</span>`;
   }
 
-  /* Leaving with unsaved work asks first. */
+  /* Save as a draft and go to the drafts list. */
+  function saveDraft() {
+    clearErr();
+    if (!hasContent()) { showErr('Add a title or some details before saving a draft.'); $('#p-title').focus(); return; }
+    const now = Date.now();
+    const d = Object.assign({ id: draft ? draft.id : BFC.uid('d'), createdAt: draft ? draft.createdAt : now }, snapshot(), { step: cur, savedAt: now });
+    const res = drafts.save(d);
+    if (!res.ok) { showErr('This device is out of storage space, so the draft couldn’t be saved. Remove some photos and try again.'); return; }
+    published = true;
+    BFC.flash(res.droppedPhotos ? 'Draft saved without its photos (they were too large to keep on this device).' : `Draft saved: “${draftName(d)}”. Continue it any time from Drafts.`);
+    location.href = 'announcements.html#drafts';
+  }
+  $('#save-draft').addEventListener('click', saveDraft);
+
+  /* Leaving with unsaved work asks first: save it as a draft, discard it, or keep editing. */
   const leave = () => {
     if (!dirty()) { location.href = exitHref; return; }
     BFC.confirm({
-      title: 'Discard this post?', text: 'What you’ve entered so far won’t be saved.',
-      icon: 'trash-2', danger: true, confirmLabel: 'Discard', cancelLabel: 'Keep editing',
-      onConfirm: () => { published = true; location.href = exitHref; },
+      title: draft ? 'Save changes to this draft?' : 'Save this post as a draft?',
+      text: draft ? 'If you leave without saving, the draft keeps the version you saved before.' : 'You can finish it later from Drafts on Announcements. If you discard it, what you’ve entered won’t be kept.',
+      icon: 'file-pen', confirmLabel: draft ? 'Save changes' : 'Save draft', confirmIcon: 'save',
+      altLabel: draft ? 'Leave without saving' : 'Discard', altIcon: 'trash-2', cancelLabel: 'Keep editing',
+      onConfirm: saveDraft,
+      onAlt: () => { published = true; location.href = exitHref; },
     });
   };
   exit.addEventListener('click', (e) => {
@@ -334,6 +446,8 @@
     const post = Object.assign({ id: BFC.uid('p'), at: Date.now() }, d);
     const res = BFC.posts.save(post);
     if (!res.ok) { showErr('This device is out of storage space, so the post couldn’t be saved. Remove some photos and try again.'); return; }
+    if (draft) drafts.remove(draft.id); /* posted: it's no longer a draft */
+    $('#save-draft').hidden = true;
     if (res.droppedPhotos) { post.photos = []; BFC.toast('Your photos were too large to keep on this device, so the post was saved without them.', { duration: 7000 }); }
     published = true;
     const ev = type === 'event';
@@ -468,7 +582,7 @@
     });
     return { set };
   };
-  timePicker('p-start');
+  const startPicker = timePicker('p-start');
   const endPicker = timePicker('p-end');
   /* Picking a start time after the current end time clears the end time. */
   function syncEnd() { const e = $('#p-end'); if (e.value && e.value <= $('#p-start').value) { delete e.dataset.touched; endPicker.set(''); } }
@@ -542,5 +656,45 @@
   });
   drawPhotos();
 
-  goto('basics');
+  /* ---- Open a draft: create-post.html?draft=<id> ---- */
+  const draftId = new URLSearchParams(location.search).get('draft');
+  const note = $('#draft-note');
+  if (draftId) {
+    draft = drafts.get(draftId);
+    if (!draft) {
+      note.innerHTML = `${ICON('circle-alert')}<span>That draft isn’t here any more. It may have been posted or deleted. You can start a new post below.</span>`;
+      note.hidden = false;
+    }
+  }
+  if (draft) {
+    const d = draft;
+    $(`[data-post-type="${d.type === 'update' ? 'update' : 'event'}"]`, form).click();
+    $('#p-title').value = d.title || '';
+    $$('#p-tags .chip').forEach((c) => c.setAttribute('aria-pressed', String((d.tags || []).includes(c.textContent.trim()))));
+    refreshTags();
+    if (d.date) setDate(d.date);
+    if (d.start) startPicker.set(d.start);
+    if (d.endTouched) $('#p-end').dataset.touched = '1';
+    endPicker.set(d.end || '');
+    $('#p-location').value = d.location || '';
+    if (d.priceMember != null) $('#p-price-member').value = d.priceMember;
+    if (d.priceGuest != null) $('#p-price-guest').value = d.priceGuest;
+    photos.splice(0, photos.length, ...(d.photos || []));
+    drawPhotos();
+    cap.value = d.caption || '';
+    refreshCap();
+    $('#p-instagram').checked = !!d.instagram;
+    document.title = 'Edit Draft · Baking for a Cause';
+    note.innerHTML = `${ICON('file-pen')}<span><strong>Editing a draft</strong> · saved ${esc(BFC.timeAgo(d.savedAt))}. Post it when it’s ready, or save your changes for later.</span>`;
+    note.hidden = false;
+    goto(STEPS[type].includes(d.step) ? d.step : 'basics');
+  } else {
+    const n = drafts.all().length;
+    if (n && !draftId) {
+      note.innerHTML = `${ICON('file-pen')}<span>You have ${n} saved draft${n === 1 ? '' : 's'}. <a href="announcements.html#drafts">See drafts</a></span>`;
+      note.hidden = false;
+    }
+    goto('basics');
+  }
+  baseline = JSON.stringify(snapshot());
 })();

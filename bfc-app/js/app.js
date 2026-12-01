@@ -54,7 +54,7 @@
   /* Personal state. A signed-in member keeps their own copy (stored under "<key>@<email>") and the
      executive account its own ("<key>@exec"), so it follows the account rather than whoever else uses
      this device. Guests use the plain key. Shared content (recipes, questions, posts, …) is not personal. */
-  const PERSONAL = ['bfc.savedRecipes', 'bfc.signups', 'bfc.likes', 'bfc.thumbs', 'bfc.notices', 'bfc.noticesRead'];
+  const PERSONAL = ['bfc.savedRecipes', 'bfc.signups', 'bfc.likes', 'bfc.thumbs', 'bfc.notices', 'bfc.noticesRead', 'bfc.drafts'];
   let unscopedDepth = 0;
   function scoped(key) {
     if (unscopedDepth || PERSONAL.indexOf(key) < 0) return key;
@@ -670,10 +670,17 @@
         <span class="modal__emblem${opts.danger ? ' modal__emblem--danger' : ''}">${ICON(opts.icon || 'circle-alert')}</span>
         <h2 class="modal__title">${esc(opts.title)}</h2>
         ${opts.text ? `<p class="modal__text">${esc(opts.text)}</p>` : ''}
-        <div class="modal__actions">
+        ${opts.altLabel
+          /* Three choices (e.g. Save draft / Discard / Keep editing): stacked, main action first. */
+          ? `<div class="modal__actions modal__actions--stack">
+          <button type="button" class="btn btn--lg" data-modal="ok">${opts.confirmIcon ? ICON(opts.confirmIcon) : ''}${esc(opts.confirmLabel || 'OK')}</button>
+          <button type="button" class="btn btn--lg btn--danger" data-modal="alt">${opts.altIcon ? ICON(opts.altIcon) : ''}${esc(opts.altLabel)}</button>
+          <button type="button" class="btn btn--lg btn--secondary" data-modal="cancel">${esc(opts.cancelLabel || 'Cancel')}</button>
+        </div>`
+          : `<div class="modal__actions">
           <button type="button" class="btn btn--lg btn--secondary" data-modal="cancel">${esc(opts.cancelLabel || 'Cancel')}</button>
           <button type="button" class="btn btn--lg${opts.danger ? ' btn--danger' : ''}" data-modal="ok">${esc(opts.confirmLabel || 'OK')}</button>
-        </div>
+        </div>`}
       </div>`;
     let done = false;
     const close = (ok) => {
@@ -681,13 +688,14 @@
       done = true;
       document.removeEventListener('keydown', onKey, true);
       closeOverlay(el, () => {
-        if (ok && opts.onConfirm) opts.onConfirm();
+        if (ok === 'alt') { if (opts.onAlt) opts.onAlt(); }
+        else if (ok && opts.onConfirm) opts.onConfirm();
         else if (opener && opener.isConnected && opener.focus) opener.focus();
       });
     };
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-modal]');
-      if (b) close(b.dataset.modal === 'ok');
+      if (b) close(b.dataset.modal === 'alt' ? 'alt' : b.dataset.modal === 'ok');
       else if (e.target === el) close(false);
     });
     function onKey(e) {

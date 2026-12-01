@@ -21,6 +21,7 @@
     </div>
     <div class="focused-nav">
       <a class="exit-action" href="announcements.html"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>Cancel</a>
+      <button type="button" class="draft-action" id="save-draft" hidden>Save draft</button>
     </div>
   </header>
 
@@ -29,6 +30,7 @@
     <div class="flow-intro" id="post-intro">
       <h1 class="page-title" id="post-title">Create Post</h1>
       <p class="lede" id="post-sub">Share something good with the club.</p>
+      <p class="note note--draft" id="draft-note" hidden></p>
       <div class="flow-progress">
         <div class="flow-progress__head"><span class="flow-progress__step" id="step-label">Step 1 of 5 · Basics</span><span class="flow-progress__label" id="type-label">Event</span></div>
         <div class="progress" role="progressbar" aria-valuemin="1" aria-valuemax="5" aria-valuenow="1" aria-label="Create post progress"><span class="progress__bar" id="progress-bar" style="width:20%"></span></div>
