@@ -56,7 +56,7 @@
       const n = drafts.all().length;
       $('.fab-menu__options', menu).insertAdjacentHTML('beforeend',
         `<a class="fab-menu__option" href="create-post.html${from}"><span class="fab-menu__emblem">${ICON('pen-line')}</span>Create post</a>`
-        + `<a class="fab-menu__option" href="announcements.html#drafts" data-drafts-link><span class="fab-menu__emblem">${ICON('file-pen')}</span>Drafts${n ? ` <span class="count-badge">${n}</span>` : ''}</a>`);
+        + `<a class="fab-menu__option" href="drafts.html${from}" data-drafts-link><span class="fab-menu__emblem">${ICON('file-pen')}</span>Drafts${n ? ` <span class="count-badge">${n}</span>` : ''}</a>`);
     }
   }
 
@@ -186,54 +186,6 @@
     }
     build();
 
-    /* Drafts: only the executive sees them, above the posts. */
-    if (exec) {
-      const box = document.createElement('section');
-      box.className = 'card drafts-card';
-      box.id = 'drafts';
-      box.setAttribute('aria-label', 'Your drafts');
-      $('#type-filter').before(box);
-      const draftRow = (d) => `<li class="draft-row" data-draft-id="${esc(d.id)}">
-          <span class="draft-row__thumb">${d.photos && d.photos[0] ? `<img src="${esc(d.photos[0])}" alt="">` : ICON(d.type === 'event' ? 'calendar' : 'megaphone')}</span>
-          <span class="draft-row__body">
-            <span class="draft-row__kicker">${TYPE[d.type]} · DRAFT</span>
-            <span class="draft-row__title">${esc(draftName(d))}</span>
-            <span class="draft-row__meta">Saved ${esc(BFC.timeAgo(d.savedAt))} · ${esc(draftStep(d))}</span>
-          </span>
-          <span class="draft-row__actions">
-            <a class="btn-soft" href="create-post.html?draft=${encodeURIComponent(d.id)}&from=announcements">${ICON('pencil')}Continue</a>
-            <button class="btn-soft btn-soft--danger btn-soft--icon" type="button" data-delete-draft aria-label="Delete draft ${esc(draftName(d))}">${ICON('trash-2')}</button>
-          </span>
-        </li>`;
-      const drawDrafts = () => {
-        const list = drafts.all();
-        box.hidden = !list.length;
-        box.innerHTML = `<div class="drafts-card__head"><p class="field-label">${ICON('file-pen')}Drafts</p><span class="drafts-card__count">${list.length} saved · only you can see these</span></div>
-          <ul class="draft-list">${list.map(draftRow).join('')}</ul>`;
-        $$('[data-drafts-link] .count-badge').forEach((b) => { b.textContent = String(list.length); b.hidden = !list.length; });
-      };
-      drawDrafts();
-      box.addEventListener('click', (e) => {
-        const del = e.target.closest('[data-delete-draft]');
-        if (!del) return;
-        const row = del.closest('[data-draft-id]');
-        const d = drafts.get(row.dataset.draftId);
-        if (!d) return;
-        BFC.confirmDelete({
-          noun: 'draft', name: draftName(d), text: 'will be deleted. It was never posted, so nothing else changes.',
-          onDelete: () => { const r = drafts.remove(d.id); BFC.removeAnimated(row, drawDrafts); return r; },
-          onUndo: (r) => { if (r) { drafts.restore(r); drawDrafts(); BFC.toast('Draft restored.'); } },
-        });
-      });
-      if (location.hash === '#drafts' && !box.hidden) setTimeout(() => box.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }), 60);
-      /* Already on Announcements: the menu's Drafts link just scrolls. */
-      $$('[data-drafts-link]').forEach((a) => a.addEventListener('click', (e) => {
-        if (box.hidden) return;
-        e.preventDefault();
-        const fab = $('[data-toggle="fab-menu"], .fab'); if (fab && fab.getAttribute('aria-expanded') === 'true') fab.click();
-        box.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
-      }));
-    }
     /* Tap a post's photo (or the photo count) to see its photos full screen. */
     postsEl.addEventListener('click', (e) => {
       const hit = e.target.closest('[data-post-photos], .post__media img');
@@ -292,6 +244,59 @@
       BFC.markSignups(eventsEl);
     }
     render();
+  }
+
+  /* ---- Drafts page (drafts.html): the executive's unpublished posts, newest first ------------------- */
+  const draftsPage = $('#drafts-page');
+  if (draftsPage) {
+    if (!exec) { $('#drafts-locked').hidden = false; }
+    else {
+      draftsPage.hidden = false;
+      const list = $('#draft-list');
+      $('#drafts-empty .drafts-empty__emblem').innerHTML = ICON('file-pen');
+      const row = (d) => `<li class="draft-row" data-draft-id="${esc(d.id)}">
+          <span class="draft-row__thumb">${d.photos && d.photos[0] ? `<img src="${esc(d.photos[0])}" alt="">` : ICON(d.type === 'event' ? 'calendar' : 'megaphone')}</span>
+          <span class="draft-row__body">
+            <span class="draft-row__kicker">${TYPE[d.type]} · DRAFT</span>
+            <span class="draft-row__title">${esc(draftName(d))}</span>
+            <span class="draft-row__meta">Saved ${esc(BFC.timeAgo(d.savedAt))} · ${esc(draftStep(d))}</span>
+          </span>
+          <span class="draft-row__actions">
+            <a class="btn-soft" href="create-post.html?draft=${encodeURIComponent(d.id)}&from=drafts">${ICON('pencil')}Continue</a>
+            <button class="btn-soft btn-soft--danger btn-soft--icon" type="button" data-delete-draft aria-label="Delete draft ${esc(draftName(d))}">${ICON('trash-2')}</button>
+          </span>
+        </li>`;
+      const draw = () => {
+        const all = drafts.all();
+        list.innerHTML = all.map(row).join('');
+        $('#drafts-count').textContent = all.length ? `${all.length} draft${all.length === 1 ? '' : 's'}` : '';
+        $('#drafts-empty').hidden = !!all.length;
+      };
+      const refreshEmpty = () => {
+        const n = $$('.draft-row', list).length;
+        $('#drafts-count').textContent = n ? `${n} draft${n === 1 ? '' : 's'}` : '';
+        $('#drafts-empty').hidden = !!n;
+      };
+      draw();
+      list.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-delete-draft]');
+        if (!del) return;
+        const el = del.closest('[data-draft-id]');
+        const d = drafts.get(el.dataset.draftId);
+        if (!d) return;
+        BFC.confirmDelete({
+          noun: 'draft', name: draftName(d), text: 'will be deleted. It was never posted, so nothing else changes.',
+          onDelete: () => { const r = drafts.remove(d.id); BFC.removeAnimated(el, refreshEmpty); return r; },
+          onUndo: (r) => { if (r) { drafts.restore(r); draw(); BFC.toast('Draft restored.'); } },
+        });
+      });
+    }
+  }
+  /* Executive profile: a Drafts button under "Create a post". */
+  const createLink = exec && $('.role-card a[href^="create-post.html"]');
+  if (createLink) {
+    const n = drafts.all().length;
+    createLink.insertAdjacentHTML('afterend', `<a class="btn btn--lg btn--between btn--block btn--secondary" href="drafts.html?from=profile">Drafts${n ? ` (${n})` : ''} ${ICON('arrow-right')}</a>`);
   }
 
   /* ---- Create Post flow (create-post.html) -------------------------------------------------------- */
@@ -417,8 +422,8 @@
     const res = drafts.save(d);
     if (!res.ok) { showErr('This device is out of storage space, so the draft couldn’t be saved. Remove some photos and try again.'); return; }
     published = true;
-    BFC.flash(res.droppedPhotos ? 'Draft saved without its photos (they were too large to keep on this device).' : `Draft saved: “${draftName(d)}”. Continue it any time from Drafts.`);
-    location.href = 'announcements.html#drafts';
+    BFC.flash(res.droppedPhotos ? 'Draft saved without its photos (they were too large to keep on this device).' : `Draft saved: “${draftName(d)}”. Finish it any time from Drafts.`);
+    location.href = 'drafts.html' + (BFC.from && BFC.from !== 'drafts' ? '?from=' + BFC.from : '');
   }
   $('#save-draft').addEventListener('click', saveDraft);
 
@@ -427,7 +432,7 @@
     if (!dirty()) { location.href = exitHref; return; }
     BFC.confirm({
       title: draft ? 'Save changes to this draft?' : 'Save this post as a draft?',
-      text: draft ? 'If you leave without saving, the draft keeps the version you saved before.' : 'You can finish it later from Drafts on Announcements. If you discard it, what you’ve entered won’t be kept.',
+      text: draft ? 'If you leave without saving, the draft keeps the version you saved before.' : 'You can finish it later from Drafts in the Executive Menu. If you discard it, what you’ve entered won’t be kept.',
       icon: 'file-pen', confirmLabel: draft ? 'Save changes' : 'Save draft', confirmIcon: 'save',
       altLabel: draft ? 'Leave without saving' : 'Discard', altIcon: 'trash-2', cancelLabel: 'Keep editing',
       onConfirm: saveDraft,
@@ -691,7 +696,7 @@
   } else {
     const n = drafts.all().length;
     if (n && !draftId) {
-      note.innerHTML = `${ICON('file-pen')}<span>You have ${n} saved draft${n === 1 ? '' : 's'}. <a href="announcements.html#drafts">See drafts</a></span>`;
+      note.innerHTML = `${ICON('file-pen')}<span>You have ${n} saved draft${n === 1 ? '' : 's'}. <a href="drafts.html?from=announcements">See drafts</a></span>`;
       note.hidden = false;
     }
     goto('basics');

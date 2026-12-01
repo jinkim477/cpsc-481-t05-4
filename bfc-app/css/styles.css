@@ -1111,11 +1111,6 @@ html.is-leaving .screen-body, html.is-leaving .login { opacity: 0; transform: tr
 .note--draft .icon { width: 16px; height: 16px; flex: none; }
 .note--draft a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .modal__actions--stack { grid-template-columns: 1fr; }
-.drafts-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 16px 8px; scroll-margin-top: 12px; }
-.drafts-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.drafts-card__head .field-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
-.drafts-card__head .icon { width: 15px; height: 15px; }
-.drafts-card__count { font-size: 11px; color: var(--color-muted); }
 .draft-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .draft-row { display: grid; grid-template-columns: 44px 1fr; align-items: center; column-gap: 12px; row-gap: 10px; padding: 12px 0; border-top: 1px solid var(--color-line); }
 .draft-row__thumb { width: 44px; height: 44px; flex: none; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: var(--color-accent-soft); color: var(--color-accent); }
@@ -1127,3 +1122,10 @@ html.is-leaving .screen-body, html.is-leaving .login { opacity: 0; transform: tr
 .draft-row__meta { font-size: 11px; color: var(--color-muted); }
 .draft-row__actions { grid-column: 2; display: flex; align-items: center; gap: 8px; }
 .count-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--color-accent); color: #fff; font-size: 11px; font-weight: 700; }
+.drafts-page { display: flex; flex-direction: column; gap: 16px; }
+.drafts-page__intro { display: flex; flex-direction: column; gap: 12px; }
+.drafts-page__count { margin: 4px 0 -8px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-muted); }
+.drafts-page__count:empty { display: none; }
+.draft-list--page { border-bottom: 1px solid var(--color-line); }
+.draft-list--page:empty { display: none; }
+.drafts-empty { align-items: center; text-align: center; padding-top: 12px; }

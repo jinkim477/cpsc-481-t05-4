@@ -1068,6 +1068,7 @@
     forums: { label: 'Forums', tab: 'forums', back: 'Back to forums' },
     registration: { label: 'Registration', tab: 'registration', back: 'Back to registration' },
     profile: { label: 'Your Profile', tab: null, back: 'Back to your profile' },
+    drafts: { label: 'Drafts', tab: null, back: 'Back to drafts' },
   };
   const fromParam = new URLSearchParams(location.search).get('from');
   BFC.from = PAGES[fromParam] ? fromParam : null;
